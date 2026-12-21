@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import os
+from contextlib import closing
 import sqlite3
 import time
 import traceback
@@ -60,7 +61,7 @@ def _run_task(task: dict) -> dict:
 def split_dates(db_path: str, ratio: float, include_night: bool) -> dict:
     q = "SELECT DISTINCT trading_date FROM mtx_kline" + ("" if include_night else " WHERE session='D'") \
         + " ORDER BY trading_date"
-    with sqlite3.connect(db_path) as conn:
+    with closing(sqlite3.connect(db_path)) as conn, conn:
         dates = pd.to_datetime(pd.read_sql_query(q, conn)["trading_date"])
     if len(dates) < 10:
         raise RuntimeError(f"交易日只有 {len(dates)} 天，資料太短，至少需要 10 天")

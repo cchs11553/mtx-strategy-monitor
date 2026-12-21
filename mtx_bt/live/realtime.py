@@ -141,7 +141,7 @@ class RealtimeRunner:
     def run_strategies(self) -> dict:
         with open(os.path.join(self.repo, "live", "config.json"), encoding="utf-8") as f:
             cfg = json.load(f)
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             db_path = os.path.join(tmp, "rt.db")
             paper.load_repo_data(self.repo, db_path)
             k = dbmod.read_kline(db_path)

@@ -16,6 +16,7 @@ import glob
 import re
 import json
 import os
+from contextlib import closing
 import sqlite3
 import tempfile
 from datetime import datetime, timedelta, timezone
@@ -48,7 +49,7 @@ LABELS = {
 # ------------------------------------------------------------------ CSV ⇄ SQLite
 def load_repo_data(repo: str, db_path: str) -> None:
     dbmod.init_db(db_path)
-    with sqlite3.connect(db_path) as conn:
+    with closing(sqlite3.connect(db_path)) as conn, conn:
         conn.executescript(taifex.SPREAD_TABLE)
     files = sorted(glob.glob(os.path.join(repo, "data", "bars", "MTX_1min_*.csv.gz")))
     if files:
@@ -60,7 +61,7 @@ def load_repo_data(repo: str, db_path: str) -> None:
     if os.path.exists(sp):
         s = pd.read_csv(sp, dtype={"near_contract": str, "next_contract": str})
         s = s.astype(object).where(s.notna(), None)
-        with sqlite3.connect(db_path) as conn:
+        with closing(sqlite3.connect(db_path)) as conn, conn:
             conn.executemany("INSERT OR REPLACE INTO mtx_daily_spread VALUES (?,?,?,?,?,?)",
                              s[["trading_date", "near_contract", "next_contract", "near_price",
                                 "next_price", "ticks"]].values.tolist())
@@ -81,7 +82,7 @@ def save_repo_data(repo: str, db_path: str, months: set[str] | None = None) -> N
         out["datetime"] = out["datetime"].dt.strftime("%Y-%m-%d %H:%M:%S")
         out["trading_date"] = out["trading_date"].dt.strftime("%Y-%m-%d")
         out.to_csv(os.path.join(repo, "data", "bars", f"MTX_1min_{m}.csv.gz"), index=False)
-    with sqlite3.connect(db_path) as conn:
+    with closing(sqlite3.connect(db_path)) as conn, conn:
         pd.read_sql_query("SELECT * FROM mtx_daily_spread ORDER BY trading_date", conn) \
             .to_csv(os.path.join(repo, "data", "daily_spread.csv"), index=False)
 
@@ -171,7 +172,7 @@ def update_and_run(repo: str, fetch: bool = True) -> dict:
     cfg_path = os.path.join(repo, "live", "config.json")
     with open(cfg_path, encoding="utf-8") as f:
         cfg = json.load(f)
-    with tempfile.TemporaryDirectory() as tmp:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         db_path = os.path.join(tmp, "mtx.db")
         load_repo_data(repo, db_path)
         new = taifex.update(db_path, adjust_method="diff") if fetch else []

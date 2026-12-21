@@ -17,6 +17,7 @@ from __future__ import annotations
 import io
 import os
 import re
+from contextlib import closing
 import sqlite3
 import time
 import urllib.request
@@ -105,14 +106,14 @@ def ticks_to_bars(ticks: pd.DataFrame, trading_date: pd.Timestamp) -> tuple[pd.D
 
 def stored_dates(db_path: str) -> set[str]:
     dbmod.init_db(db_path)
-    with sqlite3.connect(db_path) as conn:
+    with closing(sqlite3.connect(db_path)) as conn, conn:
         conn.executescript(SPREAD_TABLE)
         return {r[0] for r in conn.execute("SELECT trading_date FROM mtx_daily_spread")}
 
 
 def rebuild_rollovers(db_path: str) -> int:
     """依 mtx_daily_spread 找出換月點，寫入精確換月價差。"""
-    with sqlite3.connect(db_path) as conn:
+    with closing(sqlite3.connect(db_path)) as conn, conn:
         sp = pd.read_sql_query("SELECT * FROM mtx_daily_spread ORDER BY trading_date", conn)
         first_bar = dict(conn.execute("SELECT trading_date, MIN(datetime) FROM mtx_kline GROUP BY trading_date"))
     rows = []
@@ -152,7 +153,7 @@ def update(db_path: str, archive_dir: str | None = None, adjust_method: str = "d
         bars = assign_sessions(bars)
         bars["trading_date"] = td                 # 以檔案日期為準（夜盤已含在當日檔）
         dbmod.upsert_kline(db_path, bars)
-        with sqlite3.connect(db_path) as conn:
+        with closing(sqlite3.connect(db_path)) as conn, conn:
             conn.execute("INSERT OR REPLACE INTO mtx_daily_spread VALUES (:trading_date,:near_contract,"
                          ":next_contract,:near_price,:next_price,:ticks)", info)
         new.append(td.strftime("%Y-%m-%d"))
