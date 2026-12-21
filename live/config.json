@@ -33,7 +33,12 @@
       "gap_fade": 0.1,
       "turtle_soup": 0.15,
       "supertrend": 0.2,
-      "squeeze_breakout": 0.15
+      "squeeze_breakout": 0.15,
+      "intraday_momentum": 0.15,
+      "double_seven": 0.15,
+      "holy_grail": 0.2,
+      "nr7_breakout": 0.15,
+      "overnight_drift": 0.15
     }
   }
 }

@@ -290,3 +290,190 @@ class SqueezeBreakout(Strategy):
         if self.recent[i] and c < self.lo[i]:
             return -1, c + k * a
         return 0, NAN
+
+
+# ====================================================================== 國外研究／論壇策略（第二批）
+class IntradayMomentum(Strategy):
+    """17. 日內動能（Gao, Han, Li & Zhou 2018, Journal of Financial Economics）：
+    前一日日盤收盤到今日開盤後 first_min 分鐘的報酬，預測收盤前最後半小時的方向。
+    在 entry_time 那根收盤後順著該方向進場，收盤前強制平倉；|報酬| 小於 min_ret 不做。只做日盤。"""
+    name = "intraday_momentum"
+    timeframe = "5min"
+    intraday = True
+    default_params = {"first_min": 30, "entry_time": "13:10", "min_ret": 0.001}
+    param_grid = {"first_min": [15, 30, 60], "entry_time": ["13:00", "13:10"], "min_ret": [0.0, 0.001, 0.003]}
+
+    def prepare(self, df, store=None):
+        p = self.p
+        day = (df["session"] == "D").to_numpy()
+        tod = (df["datetime"] - df["datetime"].dt.normalize())
+        bar = pd.Timedelta(self.timeframe)
+        # 開盤後 first_min 分鐘那一刻的價格 = 結束在 08:45+first_min 的那根收盤
+        cut = pd.Timedelta(hours=8, minutes=45 + p["first_min"])
+        is_cut = day & ((tod + bar) == cut).to_numpy()
+        td = df["trading_date"]
+        cut_px = pd.Series(np.where(is_cut, df["close"], np.nan), index=df.index).groupby(td).transform("max")
+        day_close = df["close"].where(df["session"] == "D").groupby(td).last()
+        prev_close = td.map(day_close.shift(1))
+        self.r1 = self.arr(cut_px / prev_close - 1)
+        self.r1_line = self.arr((cut_px / prev_close - 1).where(tod + bar >= cut) * 100)
+        hh, mm = map(int, p["entry_time"].split(":"))
+        self.entry = (day & (tod == pd.Timedelta(hours=hh, minutes=mm)).to_numpy()).tolist()
+
+    def indicators(self, df):
+        return {"sub": {"title": f"開盤前 {self.p['first_min']} 分鐘報酬（%，相對昨日日盤收盤）",
+                        "levels": [-self.p["min_ret"] * 100, 0, self.p["min_ret"] * 100],
+                        "lines": [{"name": "前段報酬%", "values": self.r1_line, "kind": "hist", "seg": True}]}}
+
+    def on_bar(self, i, pos, entry_price, entry_i):
+        if pos != 0 or not self.entry[i]:
+            return pos, NAN
+        r = self.r1[i]
+        if r != r or abs(r) < self.p["min_ret"]:
+            return 0, NAN
+        return (1, NAN) if r > 0 else (-1, NAN)
+
+
+class DoubleSeven(Strategy):
+    """18. Double 7s（Larry Connors）：在長均線之上、收盤創 7 根新低 → 做多，收盤創 7 根新高出場；
+    在長均線之下反向放空。ATR 停損。"""
+    name = "double_seven"
+    timeframe = "60min"
+    default_params = {"n": 7, "trend": 200, "atr_n": 14, "stop_atr": 3.0}
+    param_grid = {"n": [5, 7, 10], "trend": [100, 200], "stop_atr": [2.0, 3.0]}
+
+    def prepare(self, df, store=None):
+        p = self.p
+        c = df["close"]
+        self.lo = self.arr(c.rolling(p["n"]).min())
+        self.hi = self.arr(c.rolling(p["n"]).max())
+        self.trend = self.arr(ind.sma(c, p["trend"]))
+        self.c = self.arr(c)
+        self.atr = self.arr(ind.atr(df, p["atr_n"]))
+
+    def indicators(self, df):
+        n = self.p["n"]
+        return {"price": [{"name": f"SMA{self.p['trend']}（趨勢）", "values": self.trend, "color": 3, "dash": False},
+                          {"name": f"{n} 根收盤新高", "values": self.hi, "color": 2, "dash": True},
+                          {"name": f"{n} 根收盤新低", "values": self.lo, "color": 1, "dash": True}]}
+
+    def on_bar(self, i, pos, entry_price, entry_i):
+        c, t, a = self.c[i], self.trend[i], self.atr[i]
+        if t != t or a != a or self.lo[i] != self.lo[i]:
+            return pos, NAN
+        k = self.p["stop_atr"]
+        if pos == 1:
+            return (0, NAN) if c >= self.hi[i] else (1, NAN)
+        if pos == -1:
+            return (0, NAN) if c <= self.lo[i] else (-1, NAN)
+        if c > t and c <= self.lo[i]:
+            return 1, c - k * a
+        if c < t and c >= self.hi[i]:
+            return -1, c + k * a
+        return 0, NAN
+
+
+class HolyGrail(Strategy):
+    """19. Holy Grail（Linda Raschke）：ADX > adx_th 代表強趨勢，價格回檔碰到 EMA20 且收在 EMA 之上（+DI>−DI）→ 做多；
+    空方反之。停損放在回檔 K 棒極點外 0.5 ATR，收盤跌破 EMA − ATR 或持有滿 max_bars 根出場。"""
+    name = "holy_grail"
+    timeframe = "60min"
+    default_params = {"adx_n": 14, "adx_th": 30.0, "ema_n": 20, "atr_n": 14, "max_bars": 15}
+    param_grid = {"adx_th": [25.0, 30.0], "ema_n": [20, 30], "max_bars": [10, 15, 30]}
+
+    def prepare(self, df, store=None):
+        p = self.p
+        a, pdi, mdi = ind.adx(df, p["adx_n"])
+        self.adx, self.pdi, self.mdi = self.arr(a), self.arr(pdi), self.arr(mdi)
+        self.ema = self.arr(ind.ema(df["close"], p["ema_n"]))
+        self.l, self.h, self.c = self.arr(df["low"]), self.arr(df["high"]), self.arr(df["close"])
+        self.atr = self.arr(ind.atr(df, p["atr_n"]))
+
+    def indicators(self, df):
+        p = self.p
+        return {"price": [{"name": f"EMA{p['ema_n']}", "values": self.ema, "color": 1, "dash": False}],
+                "sub": {"title": f"ADX({p['adx_n']})", "levels": [p["adx_th"]],
+                        "lines": [{"name": "ADX", "values": self.adx, "color": 3, "dash": False},
+                                  {"name": "+DI", "values": self.pdi, "color": 1, "dash": False},
+                                  {"name": "-DI", "values": self.mdi, "color": 2, "dash": False}]}}
+
+    def on_bar(self, i, pos, entry_price, entry_i):
+        adx, e, a, c = self.adx[i], self.ema[i], self.atr[i], self.c[i]
+        if adx != adx or e != e or a != a:
+            return pos, NAN
+        p = self.p
+        held = i - entry_i if entry_i is not None and entry_i >= 0 else 0
+        if pos == 1:
+            return (0, NAN) if c < e - a or held >= p["max_bars"] else (1, NAN)
+        if pos == -1:
+            return (0, NAN) if c > e + a or held >= p["max_bars"] else (-1, NAN)
+        if adx > p["adx_th"]:
+            if self.pdi[i] > self.mdi[i] and self.l[i] <= e < c:
+                return 1, self.l[i] - 0.5 * a
+            if self.mdi[i] > self.pdi[i] and self.h[i] >= e > c:
+                return -1, self.h[i] + 0.5 * a
+        return 0, NAN
+
+
+class NR7Breakout(Strategy):
+    """20. NR7 窄幅突破（Toby Crabel）：前一根是最近 7 根中振幅最小的（波動壓縮），
+    本根收盤突破它的高點做多、跌破低點放空；停損在 NR7 K 棒另一端，持有滿 max_bars 根出場。"""
+    name = "nr7_breakout"
+    timeframe = "60min"
+    default_params = {"n": 7, "max_bars": 6, "window": 3}
+    param_grid = {"n": [4, 7], "max_bars": [3, 6, 12], "window": [1, 3]}
+
+    def prepare(self, df, store=None):
+        p = self.p
+        rng = df["high"] - df["low"]
+        is_nr = rng <= rng.rolling(p["n"]).min()
+        # 最近一根 NR K 棒的高低點，有效 window 根
+        nr_hi = df["high"].where(is_nr).ffill()
+        nr_lo = df["low"].where(is_nr).ffill()
+        age = (~is_nr).astype(int).groupby(is_nr.cumsum()).cumsum()
+        valid = (age >= 1) & (age <= p["window"])
+        self.nr_hi = self.arr(nr_hi.shift(0).where(valid))
+        self.nr_lo = self.arr(nr_lo.shift(0).where(valid))
+        self.c = self.arr(df["close"])
+
+    def indicators(self, df):
+        return {"price": [{"name": "NR7 高點", "values": self.nr_hi, "color": 2, "dash": False},
+                          {"name": "NR7 低點", "values": self.nr_lo, "color": 1, "dash": False}]}
+
+    def on_bar(self, i, pos, entry_price, entry_i):
+        held = i - entry_i if entry_i is not None and entry_i >= 0 else 0
+        if pos != 0:
+            return (0, NAN) if held >= self.p["max_bars"] else (pos, NAN)
+        hi, lo, c = self.nr_hi[i], self.nr_lo[i], self.c[i]
+        if hi != hi:
+            return 0, NAN
+        if c > hi:
+            return 1, lo
+        if c < lo:
+            return -1, hi
+        return 0, NAN
+
+
+class OvernightDrift(Strategy):
+    """21. 隔夜效應（Overnight drift，多篇研究指出股價指數報酬多半發生在收盤到隔天開盤之間）：
+    日盤最後一根收盤後做多、持有整個夜盤，到隔天日盤開盤出場。只做多，ATR 停損。"""
+    name = "overnight_drift"
+    timeframe = "60min"
+    default_params = {"atr_n": 14, "stop_atr": 3.0}
+    param_grid = {"stop_atr": [2.0, 3.0, 5.0]}
+
+    def prepare(self, df, store=None):
+        last = df["session_last"].to_numpy(dtype=bool)
+        day = (df["session"] == "D").to_numpy()
+        self.enter = (last & day).tolist()
+        self.exit = (last & ~day).tolist()
+        self.c = self.arr(df["close"])
+        self.atr = self.arr(ind.atr(df, self.p["atr_n"]))
+
+    def on_bar(self, i, pos, entry_price, entry_i):
+        a = self.atr[i]
+        if pos == 1:
+            return (0, NAN) if self.exit[i] else (1, NAN)
+        if self.enter[i] and a == a:
+            return 1, self.c[i] - self.p["stop_atr"] * a
+        return 0, NAN

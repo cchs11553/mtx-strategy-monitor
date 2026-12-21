@@ -45,6 +45,8 @@ LABELS = {
     "rsi_reversal": "RSI 超買超賣反轉", "vwap_deviation": "VWAP 均價偏離",
     "connors_rsi2": "Connors RSI(2) 回檔", "ibs_reversion": "IBS 收盤位置回歸", "gap_fade": "跳空回補（當沖）",
     "turtle_soup": "Turtle Soup 假突破", "supertrend": "SuperTrend 趨勢", "squeeze_breakout": "壓縮突破（Squeeze）",
+    "intraday_momentum": "日內動能（尾盤半小時）", "double_seven": "Double 7s", "holy_grail": "Holy Grail 強趨勢回檔",
+    "nr7_breakout": "NR7 窄幅突破", "overnight_drift": "隔夜效應（夜盤做多）",
 }
 
 
