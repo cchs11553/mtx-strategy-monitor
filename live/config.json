@@ -1,0 +1,29 @@
+{
+  "forward_start": "2026-12-22",
+  "include_night": true,
+  "initial_capital": 10000000,
+  "cost": {
+    "fee_per_side": 25,
+    "slippage_points": 1,
+    "tax_rate": 2e-05
+  },
+  "params": {},
+  "sizing": {
+    "_說明": "alloc=資金分配比例（權益中拿來當原始保證金的比例）；risk_pct=單筆停損最多虧損權益比例；margin_ratio=原始保證金/契約價值（2026-12 期交所公告 175,250 元換算）",
+    "margin_ratio": 0.088,
+    "risk_pct": 0.02,
+    "max_lots": 200,
+    "alloc": {
+      "turtle": 0.3,
+      "ma_cross_filter": 0.25,
+      "orb": 0.2,
+      "dual_thrust": 0.2,
+      "bollinger_mr": 0.15,
+      "macd_ema": 0.25,
+      "institutional_flow": 0.15,
+      "adx_regime": 0.2,
+      "rsi_reversal": 0.15,
+      "vwap_deviation": 0.1
+    }
+  }
+}

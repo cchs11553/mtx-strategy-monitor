@@ -1,0 +1,36 @@
+name: 每日模擬交易更新
+
+on:
+  schedule:
+    - cron: "50 10 * * 1-5"   # 台北時間週一到週五 18:50（期交所約 16:40 後公布當日逐筆）
+    - cron: "20 14 * * 1-5"   # 22:20 再補跑一次，防止期交所檔案延遲公布
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: daily-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: 抓資料並執行 10 個策略
+        run: python live_update.py
+      - name: 提交結果
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data docs/data
+          if git diff --cached --quiet; then echo "沒有變更"; exit 0; fi
+          git commit -m "每日更新 $(TZ=Asia/Taipei date +'%Y-%m-%d %H:%M')"
+          git push

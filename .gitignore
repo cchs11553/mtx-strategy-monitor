@@ -1,0 +1,7 @@
+__pycache__/
+*.db
+*.db-wal
+*.db-shm
+tick_archive/
+*.zip
+data/realtime/ticks_local.csv

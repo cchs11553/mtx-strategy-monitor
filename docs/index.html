@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>小台 10 策略模擬交易監控</title>
+<style>
+.viz-root {
+  color-scheme: light;
+  --bg: #f6f6f4; --surface-1: #ffffff; --border: #e2e2de;
+  --text-primary: #191919; --text-secondary: #666666; --grid: #ececea;
+  --series-1: #257de0; --series-2: #f47230; --marker: #9c9c9c;
+  --up: #d1343a; --down: #0a8a3a;            /* 台灣慣例：紅漲綠跌 */
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .viz-root {
+    color-scheme: dark;
+    --bg: #111111; --surface-1: #191919; --border: #2e2e2e;
+    --text-primary: #efefef; --text-secondary: #9c9c9c; --grid: #2a2a2a;
+    --series-1: #338ced; --series-2: #e76624; --marker: #6b6b6b; --up: #f06266; --down: #2fbf62;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; font-family: -apple-system, "Segoe UI", "Noto Sans TC", "Microsoft JhengHei", sans-serif; }
+.viz-root { background: var(--bg); color: var(--text-primary); min-height: 100vh; padding: 24px 20px 60px; }
+.wrap { max-width: 1200px; margin: 0 auto; }
+h1 { font-size: 22px; margin: 0 0 4px; }
+h2 { font-size: 16px; margin: 32px 0 12px; }
+.sub { color: var(--text-secondary); font-size: 13px; line-height: 1.6; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-top: 20px; }
+.tile { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+.tile .k { font-size: 12px; color: var(--text-secondary); }
+.tile .v { font-size: 22px; font-weight: 600; margin-top: 4px; font-variant-numeric: tabular-nums; }
+.tile .s { font-size: 12px; color: var(--text-secondary); margin-top: 2px; }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; margin-bottom: 10px; }
+.seg button { background: var(--surface-1); color: var(--text-secondary); border: 0; padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+.seg button.on { background: var(--text-primary); color: var(--surface-1); }
+.card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+th, td { padding: 8px 10px; text-align: right; border-bottom: 1px solid var(--border); white-space: nowrap; }
+th:first-child, td:first-child, th.l, td.l { text-align: left; }
+th { color: var(--text-secondary); font-weight: 500; cursor: pointer; user-select: none; }
+tbody tr { cursor: pointer; }
+tbody tr:hover { background: var(--grid); }
+.tablewrap { overflow-x: auto; }
+.up { color: var(--up); } .down { color: var(--down); }
+.pill { display: inline-block; padding: 1px 8px; border-radius: 99px; font-size: 12px; border: 1px solid var(--border); }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+.mini { padding: 12px 14px 8px; cursor: pointer; }
+.mini:hover { border-color: var(--marker); }
+.mini .t { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.mini .n { font-weight: 600; font-size: 14px; }
+.mini .val { font-size: 13px; font-variant-numeric: tabular-nums; }
+.mini .meta { font-size: 12px; color: var(--text-secondary); margin-top: 2px; }
+svg text { fill: var(--text-secondary); font-size: 10px; }
+.chartbox { position: relative; }
+.tip { position: absolute; pointer-events: none; background: var(--surface-1); border: 1px solid var(--border); border-radius: 6px;
+       padding: 6px 8px; font-size: 12px; white-space: nowrap; box-shadow: 0 2px 8px rgba(0,0,0,.12); display: none; z-index: 5; }
+#detail { padding: 16px; }
+#detail .head { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.params { font-family: ui-monospace, Consolas, monospace; font-size: 12px; color: var(--text-secondary); word-break: break-all; }
+.legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--text-secondary); margin: 8px 0 4px; align-items: center; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+.seg.sm button { padding: 4px 10px; font-size: 12px; }
+.note { font-size: 12px; color: var(--text-secondary); margin-top: 28px; line-height: 1.7; }
+</style>
+</head>
+<body>
+<div class="viz-root"><div class="wrap">
+  <h1>小台指期 10 策略模擬交易監控</h1>
+  <div class="sub" id="sub">載入中…</div>
+
+  <div class="tiles" id="tiles"></div>
+
+  <h2>策略排名</h2>
+  <div class="seg" id="period">
+    <button data-p="all" class="on">全期間（含回補資料）</button>
+    <button data-p="fwd">前進測試（正式追蹤後）</button>
+  </div>
+  <div class="card tablewrap"><table id="rank"><thead></thead><tbody></tbody></table></div>
+
+  <h2>各策略權益曲線</h2>
+  <div class="sub" style="margin:-6px 0 10px">虛線 = 正式前進測試開始日。點卡片看逐筆交易。</div>
+  <div class="grid" id="minis"></div>
+
+  <h2 id="dtitle">策略明細</h2>
+  <div class="card" id="detail"></div>
+
+  <h2>小台近月每日收盤</h2>
+  <div class="card chartbox" style="padding:12px" id="pricebox"></div>
+
+  <div class="note" id="note"></div>
+</div></div>
+
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const el = (tag, attrs = {}, text) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); if (text !== undefined) e.textContent = text; return e; };
+const SVGNS = "http://www.w3.org/2000/svg";
+const sv = (tag, attrs = {}) => { const e = document.createElementNS(SVGNS, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
+const fmt = (v, d = 0) => v == null || !isFinite(v) ? "—" : Number(v).toLocaleString("zh-TW", { minimumFractionDigits: d, maximumFractionDigits: d });
+const sgn = (v, d = 0) => v == null ? "—" : (v > 0 ? "+" : "") + fmt(v, d);
+const cls = v => v > 0 ? "up" : v < 0 ? "down" : "";
+const posText = p => !p ? "空手" : (p.direction === 1 ? "多單" : "空單") + (p.qty ? ` ${p.qty} 口` : "");
+
+let D, period = "all", sortKey = "ret", sortDir = -1, selected = null;
+
+Promise.all(["data/live.json", "data/live_rt.json"].map(u => fetch(u, { cache: "no-store" }).then(r => r.ok ? r.json() : null).catch(() => null)))
+  .then(([a, b]) => { D = b && (!a || b.last_bar > a.last_bar) ? b : a; if (!D) throw "沒有資料";
+    const h = decodeURIComponent(location.hash.slice(1)); if (h && D.strategies.some(s => s.name === h)) selected = h; render(); })
+  .catch(e => { $("#sub").textContent = "讀取資料失敗：" + e; });
+
+function metrics(s) { return period === "all" ? s.metrics_all : s.metrics_fwd; }
+
+function render() {
+  const cap = D.initial_capital;
+  $("#sub").textContent = `${D.mode === "realtime" ? "🟢 盤中即時｜" : ""}更新：${D.updated_at}（台北時間）｜資料 ${D.data_start} ~ ${D.data_end}（${D.n_days} 個交易日，${D.include_night ? "含夜盤" : "僅日盤"}）｜` +
+    `最新 ${D.contract} 收 ${fmt(D.last_close)}｜正式追蹤起始 ${D.forward_start}｜每策略起始資金 ${fmt(cap)} 元，口數依資金分配比例與單筆風險上限動態計算`;
+  const total = D.strategies.reduce((a, s) => a + s.equity_total, 0);
+  const today = D.strategies.reduce((a, s) => a + s.last_day_pnl, 0);
+  const holding = D.strategies.filter(s => s.position).length;
+  const best = [...D.strategies].sort((a, b) => b.equity_total - a.equity_total)[0];
+  const tiles = [
+    ["10 策略合計權益", fmt(cap * D.strategies.length + total), `累積損益 ${sgn(total)}`, total],
+    ["最新交易日合計損益", sgn(today), D.data_end, today],
+    ["持倉中策略", `${holding} / ${D.strategies.length}`, "其餘空手"],
+    ["目前領先", best.label, `累積 ${sgn(best.equity_total)}`, best.equity_total],
+  ];
+  const t = $("#tiles"); t.replaceChildren();
+  for (const [k, v, s, sign] of tiles) {
+    const d = el("div", { class: "tile" }); d.append(el("div", { class: "k" }, k));
+    const vv = el("div", { class: "v " + (sign !== undefined && k !== "目前領先" ? cls(sign) : "") }, v); d.append(vv);
+    d.append(el("div", { class: "s" }, s)); t.append(d);
+  }
+  renderTable(); renderMinis(); renderDetail(selected || best.name); renderPrice();
+  $("#note").textContent = "說明：訊號在 K 棒收盤產生、下一根開盤成交；停損為盤中觸價單。成本含手續費單邊 " +
+    D.cost.fee_per_side + " 元、期交稅十萬分之二、滑價單邊 " + D.cost.slippage_points + " 點。資料來自期交所每日公布的逐筆成交（收盤後更新，非即時）。" +
+    "口數 = min(權益 × 資金分配比例 ÷ 每口原始保證金, 權益 × 單筆風險上限 ÷ 停損金額)，每口原始保證金以期交所公告換算為契約價值的 " + fmt(D.margin_ratio * 100, 1) + "%，權益含已實現損益（複利）。" +
+    "前進測試開始前的績效是用同一組固定參數回補計算，僅供參考。此頁為模擬交易，不構成投資建議。";
+}
+
+const COLS = [
+  ["label", "策略", "l"], ["alloc", "資金比例", ""], ["pos", "目前部位", "l"], ["ret", "累積報酬", ""], ["net", "淨損益（元）", ""], ["today", "最新日損益", ""],
+  ["sharpe", "Sharpe", ""], ["pf", "賺賠比", ""], ["mdd", "MDD%", ""], ["wr", "勝率%", ""], ["n", "交易數", ""],
+];
+function rowData(s) {
+  const m = metrics(s) || {};
+  const net = period === "all" ? s.equity_total : (s.metrics_fwd ? fwdEquity(s) : null);
+  return { s, label: s.label, alloc: s.alloc, pos: posText(s.position), net, ret: net == null ? null : net / D.initial_capital * 100,
+    today: s.last_day_pnl, sharpe: m.sharpe_ratio, pf: m.profit_factor, mdd: m.mdd, wr: m.win_rate, n: m.total_trades };
+}
+function fwdEquity(s) {
+  const e = s.equity; let base = 0;
+  for (const [d, v] of e) if (d < D.forward_start) base = v;
+  return e.length ? e[e.length - 1][1] - base : 0;
+}
+function renderTable() {
+  const th = $("#rank thead"); th.replaceChildren(); const tr = el("tr");
+  for (const [k, label, c] of COLS) {
+    const h = el("th", { class: c }, label + (sortKey === k ? (sortDir < 0 ? " ▼" : " ▲") : ""));
+    h.addEventListener("click", () => { sortDir = sortKey === k ? -sortDir : -1; sortKey = k; renderTable(); });
+    tr.append(h);
+  }
+  th.append(tr);
+  const rows = D.strategies.map(rowData);
+  rows.sort((a, b) => { const x = a[sortKey], y = b[sortKey]; if (x == null) return 1; if (y == null) return -1;
+    return (typeof x === "string" ? x.localeCompare(y) : x - y) * sortDir; });
+  const tb = $("#rank tbody"); tb.replaceChildren();
+  if (period === "fwd" && rows.every(r => r.n == null)) {
+    const r = el("tr"); const c = el("td", { colspan: COLS.length, class: "l" }, `正式前進測試從 ${D.forward_start} 開始，第一個交易日收盤後就會有資料。`);
+    r.append(c); tb.append(r); return;
+  }
+  for (const r of rows) {
+    const t = el("tr"); t.addEventListener("click", () => { renderDetail(r.s.name); $("#dtitle").scrollIntoView({ behavior: "smooth" }); });
+    t.append(el("td", { class: "l" }, r.label));
+    t.append(el("td", {}, fmt(r.alloc * 100) + "%"));
+    const p = el("td", { class: "l" }); p.append(el("span", { class: "pill " + (r.s.position ? (r.s.position.direction > 0 ? "up" : "down") : "") }, r.pos)); t.append(p);
+    t.append(el("td", { class: cls(r.ret) }, r.ret == null ? "—" : sgn(r.ret, 2) + "%"));
+    t.append(el("td", { class: cls(r.net) }, sgn(r.net)));
+    t.append(el("td", { class: cls(r.today) }, sgn(r.today)));
+    t.append(el("td", {}, fmt(r.sharpe, 2))); t.append(el("td", {}, fmt(r.pf, 2)));
+    t.append(el("td", {}, fmt(r.mdd, 2))); t.append(el("td", {}, fmt(r.wr, 1))); t.append(el("td", {}, fmt(r.n)));
+    tb.append(t);
+  }
+}
+document.querySelectorAll("#period button").forEach(b => b.addEventListener("click", () => {
+  period = b.dataset.p; document.querySelectorAll("#period button").forEach(x => x.classList.toggle("on", x === b)); renderTable();
+}));
+
+/* ---------- 折線圖（單一序列，十字線 + tooltip） ---------- */
+function lineChart(box, pts, { h = 120, fmtY = v => fmt(v), marker = null, zero = false, unit = "" } = {}) {
+  box.replaceChildren(); box.classList.add("chartbox");
+  const w = Math.max(box.clientWidth - 2, 240), pad = { l: 52, r: 8, t: 8, b: 18 };
+  const svg = sv("svg", { width: w, height: h, role: "img" });
+  if (!pts.length) { box.append(el("div", { class: "sub" }, "尚無資料")); return; }
+  const ys = pts.map(p => p[1]); let lo = Math.min(...ys, zero ? 0 : Infinity), hi = Math.max(...ys, zero ? 0 : -Infinity);
+  if (lo === hi) { lo -= 1; hi += 1; } const span = hi - lo; lo -= span * .08; hi += span * .08;
+  const X = i => pad.l + (pts.length === 1 ? 0 : i / (pts.length - 1)) * (w - pad.l - pad.r);
+  const Y = v => pad.t + (1 - (v - lo) / (hi - lo)) * (h - pad.t - pad.b);
+  for (const v of [lo + (hi - lo) * .1, (lo + hi) / 2, hi - (hi - lo) * .1]) {
+    svg.append(sv("line", { x1: pad.l, x2: w - pad.r, y1: Y(v), y2: Y(v), stroke: "var(--grid)" }));
+    const t = sv("text", { x: pad.l - 6, y: Y(v) + 3, "text-anchor": "end" }); t.textContent = fmtY(v); svg.append(t);
+  }
+  if (zero && lo < 0 && hi > 0) svg.append(sv("line", { x1: pad.l, x2: w - pad.r, y1: Y(0), y2: Y(0), stroke: "var(--marker)", "stroke-width": 1 }));
+  if (marker) { const i = pts.findIndex(p => p[0] >= marker); if (i >= 0) svg.append(sv("line", { x1: X(i), x2: X(i), y1: pad.t, y2: h - pad.b, stroke: "var(--marker)", "stroke-dasharray": "3 3" })); }
+  for (const i of [0, pts.length - 1]) { const t = sv("text", { x: X(i), y: h - 4, "text-anchor": i ? "end" : "start" }); t.textContent = pts[i][0].slice(5); svg.append(t); }
+  svg.append(sv("path", { d: pts.map((p, i) => (i ? "L" : "M") + X(i).toFixed(1) + " " + Y(p[1]).toFixed(1)).join(""), fill: "none", stroke: "var(--series-1)", "stroke-width": 2, "stroke-linejoin": "round" }));
+  const last = pts.length - 1;
+  svg.append(sv("circle", { cx: X(last), cy: Y(pts[last][1]), r: 4, fill: "var(--series-1)", stroke: "var(--surface-1)", "stroke-width": 2 }));
+  const cross = sv("line", { y1: pad.t, y2: h - pad.b, stroke: "var(--marker)", visibility: "hidden" });
+  const dot = sv("circle", { r: 4, fill: "var(--series-1)", stroke: "var(--surface-1)", "stroke-width": 2, visibility: "hidden" });
+  svg.append(cross, dot);
+  const tip = el("div", { class: "tip" });
+  const hit = sv("rect", { x: pad.l, y: 0, width: w - pad.l - pad.r, height: h, fill: "transparent" });
+  hit.addEventListener("mousemove", ev => {
+    const r = svg.getBoundingClientRect(); const x = ev.clientX - r.left;
+    const i = Math.max(0, Math.min(last, Math.round((x - pad.l) / (w - pad.l - pad.r) * last)));
+    cross.setAttribute("x1", X(i)); cross.setAttribute("x2", X(i)); cross.setAttribute("visibility", "visible");
+    dot.setAttribute("cx", X(i)); dot.setAttribute("cy", Y(pts[i][1])); dot.setAttribute("visibility", "visible");
+    tip.textContent = `${pts[i][0]}　${fmtY(pts[i][1])}${unit}`; tip.style.display = "block";
+    tip.style.left = Math.min(X(i) + 10, w - tip.offsetWidth - 4) + "px"; tip.style.top = "4px";
+  });
+  hit.addEventListener("mouseleave", () => { cross.setAttribute("visibility", "hidden"); dot.setAttribute("visibility", "hidden"); tip.style.display = "none"; });
+  svg.append(hit); box.append(svg, tip);
+}
+const short = v => Math.abs(v) >= 1e6 ? (v / 1e6).toFixed(2) + "M" : Math.abs(v) >= 1e3 ? Math.round(v / 1e3) + "K" : Math.round(v).toString();
+
+function renderMinis() {
+  const g = $("#minis"); g.replaceChildren();
+  for (const s of D.strategies) {
+    const c = el("div", { class: "card mini" });
+    const t = el("div", { class: "t" }); t.append(el("span", { class: "n" }, s.label));
+    t.append(el("span", { class: "val " + cls(s.equity_total) }, sgn(s.equity_total) + " 元")); c.append(t);
+    c.append(el("div", { class: "meta" }, `${s.timeframe}${s.intraday ? "・當沖" : ""}｜資金 ${fmt(s.alloc * 100)}%｜${posText(s.position)}｜${s.n_trades} 筆`));
+    const box = el("div"); c.append(box); g.append(c);
+    c.addEventListener("click", () => { renderDetail(s.name); $("#dtitle").scrollIntoView({ behavior: "smooth" }); });
+    requestAnimationFrame(() => lineChart(box, s.equity, { h: 110, fmtY: short, marker: D.forward_start, zero: true, unit: " 元" }));
+  }
+}
+
+function renderDetail(name) {
+  selected = name; const s = D.strategies.find(x => x.name === name); const box = $("#detail"); box.replaceChildren();
+  $("#dtitle").textContent = "策略明細：" + s.label;
+  const head = el("div", { class: "head" });
+  const left = el("div"); left.append(el("div", { class: "sub" }, s.doc));
+  left.append(el("div", { class: "params" }, `資金分配比例 ${fmt(s.alloc * 100)}%｜單筆風險上限 ${fmt(s.risk_pct * 100, 1)}%｜參數 ` + JSON.stringify(s.params)));
+  head.append(left);
+  const p = s.position;
+  const pos = el("div", { class: "sub", style: "text-align:right" },
+    p ? `${posText(p)} @ ${fmt(p.entry_price)}（${p.entry_time}）｜停損 ${p.stop == null ? "無" : fmt(p.stop)}｜未實現 ${sgn(p.unrealized)} 元`
+      : "目前空手" + (s.pending ? `｜下一根開盤委託：${s.pending.target === 1 ? "做多" : s.pending.target === -1 ? "放空" : "平倉"}` : ""));
+  head.append(pos); box.append(head);
+  // ---- K 線圖 + 買賣點
+  const ctrl = el("div", { class: "seg sm", style: "margin:14px 0 0" });
+  const cbox = el("div", { class: "chartbox" });
+  const legend = el("div", { class: "legend" });
+  for (const [c, t] of [["var(--up)", "上漲 K 棒"], ["var(--down)", "下跌 K 棒"], ["var(--series-1)", "▲ 買進 / 回補"], ["var(--series-2)", "▼ 賣出 / 放空"]]) {
+    const sp = el("span"); const ic = el("i"); ic.style.background = c; sp.append(ic, document.createTextNode(t)); legend.append(sp);
+  }
+  const lg2 = el("span", {}, "虛線：持倉成本與停損"); legend.append(lg2);
+  for (const n of [80, 200, 500]) {
+    const b = el("button", { class: n === candleBars ? "on" : "" }, `最近 ${n} 根`);
+    b.addEventListener("click", () => { candleBars = n; ctrl.querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b)); candleChart(cbox, s, n, chartEnd); });
+    ctrl.append(b);
+  }
+  box.append(ctrl, legend, cbox);
+  // 預設：最近的 K 棒；若最近 80 根內沒有交易，往回放大到能看到最近一筆交易
+  const all = (D.candles || {})[s.timeframe] || [];
+  const findIdx = t => { const k = t.slice(0, 16); let r = -1; for (let i = 0; i < all.length; i++) { if (all[i][0] <= k) r = i; else break; } return r; };
+  let chartEnd = null; candleBars = 80;
+  const lastT = s.position ? s.position.entry_time : (s.trades[0] && s.trades[0].entry_time);
+  if (lastT) { const li = findIdx(lastT); if (li >= 0 && all.length - li > 70) candleBars = Math.min(500, all.length - li + 10); }
+  ctrl.querySelectorAll("button").forEach(x => x.classList.toggle("on", x.textContent.includes(String(candleBars))));
+  requestAnimationFrame(() => candleChart(cbox, s, candleBars));
+  box._jump = t => { const ei = findIdx(t.entry_time), xi = findIdx(t.exit_time); if (ei < 0) return;
+    chartEnd = Math.min(all.length - 1, Math.max(xi, ei) + 15); candleBars = Math.max(80, (xi - ei) + 30);
+    ctrl.querySelectorAll("button").forEach(x => x.classList.remove("on"));
+    candleChart(cbox, s, candleBars, chartEnd); ctrl.scrollIntoView({ behavior: "smooth", block: "center" }); };
+  const tw = el("div", { class: "tablewrap", style: "margin-top:12px" }); const tb = el("table");
+  const hr = el("tr"); for (const h of ["進場時間", "出場時間", "方向", "口數", "進場價", "出場價", "淨損益（元）", "手續費＋稅", "出場原因"]) hr.append(el("th", { class: h.includes("時間") || h === "方向" || h === "出場原因" ? "l" : "" }, h));
+  const th = el("thead"); th.append(hr); tb.append(th); const body = el("tbody");
+  const reason = { signal: "訊號", stop: "停損", session_end: "收盤強平", window_end: "區間結束" };
+  if (!s.trades.length) { const r = el("tr"); r.append(el("td", { colspan: 9, class: "l" }, "尚無交易（可能仍在指標暖機期）")); body.append(r); }
+  for (const t of s.trades) {
+    const r = el("tr", { title: "點一下在 K 線圖上看這筆交易" }); r.addEventListener("click", () => box._jump && box._jump(t)); r.append(el("td", { class: "l" }, t.entry_time.slice(0, 16)), el("td", { class: "l" }, t.exit_time.slice(0, 16)),
+      el("td", { class: "l" }, t.direction === 1 ? "多" : "空"), el("td", {}, fmt(t.qty)), el("td", {}, fmt(t.entry_price)), el("td", {}, fmt(t.exit_price)),
+      el("td", { class: cls(t.pnl) }, sgn(t.pnl)), el("td", {}, fmt(t.fee_tax)), el("td", { class: "l" }, reason[t.exit_reason] || t.exit_reason));
+    body.append(r);
+  }
+  tb.append(body); tw.append(tb); box.append(tw);
+  box.append(el("div", { class: "sub", style: "margin-top:6px" }, `顯示最近 ${s.trades.length} 筆，共 ${s.n_trades} 筆`));
+}
+
+let candleBars = 80;
+function candleChart(box, s, nBars, endIdx) {
+  box.replaceChildren();
+  const all = (D.candles || {})[s.timeframe] || [];
+  if (!all.length) { box.append(el("div", { class: "sub" }, "沒有 K 線資料")); return; }
+  const end = endIdx == null ? all.length : Math.min(all.length, endIdx + 1);
+  const bars = all.slice(Math.max(0, end - nBars), end), times = bars.map(b => b[0]);
+  const w = Math.max(box.clientWidth - 2, 300), h = 340, pad = { l: 56, r: 10, t: 22, b: 22 };
+  const idxOf = t => { const k = t.slice(0, 16); let lo = 0, hi = times.length - 1, r = -1;
+    while (lo <= hi) { const m = (lo + hi) >> 1; if (times[m] <= k) { r = m; lo = m + 1; } else hi = m - 1; } return r; };
+  // 交易 → 標記（只畫落在顯示區間內的）
+  const marks = [];
+  for (const t of s.trades) {
+    const ei = idxOf(t.entry_time), xi = idxOf(t.exit_time);
+    if (ei >= 0 && !(ei === bars.length - 1 && t.entry_time.slice(0, 16) > times[times.length - 1]))
+      marks.push({ i: ei, buy: t.direction === 1, label: t.direction === 1 ? "買進" : "放空", price: t.entry_price, t, kind: "進場" });
+    if (xi >= 0) marks.push({ i: xi, buy: t.direction === -1, label: t.direction === 1 ? "賣出" : "回補", price: t.exit_price, t, kind: "出場" });
+  }
+  const p = s.position;
+  if (p) { const ei = idxOf(p.entry_time); if (ei >= 0) marks.push({ i: ei, buy: p.direction === 1, label: p.direction === 1 ? "買進" : "放空", price: p.entry_price, t: null, kind: "持倉中" }); }
+  const firstT = times[0];
+  const vis = marks.filter(m => m.i >= 0 && !(m.i === 0 && (m.t ? (m.kind === "進場" ? m.t.entry_time : m.t.exit_time) : p.entry_time).slice(0, 16) < firstT));
+  let lo = Math.min(...bars.map(b => b[3])), hi = Math.max(...bars.map(b => b[2]));
+  if (p) { lo = Math.min(lo, p.entry_price, p.stop ?? Infinity); hi = Math.max(hi, p.entry_price, p.stop ?? -Infinity); }
+  const span = hi - lo || 1; lo -= span * .1; hi += span * .1;
+  const cw = (w - pad.l - pad.r) / bars.length;
+  const X = i => pad.l + (i + .5) * cw, Y = v => pad.t + (1 - (v - lo) / (hi - lo)) * (h - pad.t - pad.b);
+  const svg = sv("svg", { width: w, height: h, role: "img" });
+  for (let k = 0; k <= 4; k++) { const v = lo + (hi - lo) * (k + .5) / 5;
+    svg.append(sv("line", { x1: pad.l, x2: w - pad.r, y1: Y(v), y2: Y(v), stroke: "var(--grid)" }));
+    const tx = sv("text", { x: pad.l - 6, y: Y(v) + 3, "text-anchor": "end" }); tx.textContent = fmt(v); svg.append(tx); }
+  const step = Math.max(1, Math.ceil(bars.length / 6));
+  for (let i = 0; i < bars.length; i += step) { const tx = sv("text", { x: X(i), y: h - 6, "text-anchor": "middle" }); tx.textContent = s.timeframe === "D" ? times[i].slice(5, 10) : times[i].slice(5, 16).replace(" ", " "); svg.append(tx); }
+  const bw = Math.max(1, Math.min(10, cw * .65));
+  bars.forEach((b, i) => {
+    const up = b[4] >= b[1], col = up ? "var(--up)" : "var(--down)";
+    svg.append(sv("line", { x1: X(i), x2: X(i), y1: Y(b[2]), y2: Y(b[3]), stroke: col, "stroke-width": 1 }));
+    const y1 = Y(Math.max(b[1], b[4])), y2 = Y(Math.min(b[1], b[4]));
+    svg.append(sv("rect", { x: X(i) - bw / 2, y: y1, width: bw, height: Math.max(1, y2 - y1), fill: col, rx: Math.min(1.5, bw / 4) }));
+  });
+  if (p) {
+    for (const [v, t] of [[p.entry_price, "成本 " + fmt(p.entry_price)], [p.stop, p.stop == null ? null : "停損 " + fmt(p.stop)]]) {
+      if (v == null) continue;
+      svg.append(sv("line", { x1: pad.l, x2: w - pad.r, y1: Y(v), y2: Y(v), stroke: "var(--marker)", "stroke-dasharray": "4 3" }));
+      const tx = sv("text", { x: w - pad.r - 2, y: Y(v) - 3, "text-anchor": "end" }); tx.textContent = t; svg.append(tx);
+    }
+  }
+  // 同一根上多個標記時錯開
+  const stack = {};
+  const tip = el("div", { class: "tip" });
+  for (const m of vis) {
+    const b = bars[m.i], key = m.i + (m.buy ? "b" : "s"); const n = stack[key] = (stack[key] || 0) + 1;
+    const x = X(m.i), y = m.buy ? Y(b[3]) + 6 + (n - 1) * 14 : Y(b[2]) - 6 - (n - 1) * 14;
+    const sz = 6, col = m.buy ? "var(--series-1)" : "var(--series-2)";
+    const tri = m.buy ? `M${x} ${y} L${x - sz} ${y + sz * 1.6} L${x + sz} ${y + sz * 1.6} Z` : `M${x} ${y} L${x - sz} ${y - sz * 1.6} L${x + sz} ${y - sz * 1.6} Z`;
+    const g = sv("g", { style: "cursor:pointer" });
+    g.append(sv("path", { d: tri, fill: col, stroke: "var(--surface-1)", "stroke-width": 1.5 }));
+    if (bars.length <= 200) { const tx = sv("text", { x, y: m.buy ? y + sz * 1.6 + 10 : y - sz * 1.6 - 3, "text-anchor": "middle" }); tx.textContent = m.label; tx.style.fill = col; g.append(tx); }
+    const hitc = sv("circle", { cx: x, cy: m.buy ? y + 6 : y - 6, r: 11, fill: "transparent" }); g.append(hitc);
+    g.addEventListener("mouseenter", () => {
+      const t = m.t; tip.textContent = `${m.label}（${m.kind}）${fmt(m.price)}` + (t ? `｜${t.qty} 口｜${m.kind === "出場" ? "損益 " + sgn(t.pnl) + " 元" : t.entry_time.slice(5, 16)}` : "");
+      tip.style.display = "block"; tip.style.left = Math.min(x + 12, w - tip.offsetWidth - 4) + "px"; tip.style.top = Math.max(0, y - 30) + "px";
+    });
+    g.addEventListener("mouseleave", () => { tip.style.display = "none"; });
+    svg.append(g);
+  }
+  // 十字線 + OHLC
+  const cross = sv("line", { y1: pad.t, y2: h - pad.b, stroke: "var(--marker)", visibility: "hidden" });
+  const info = sv("text", { x: pad.l, y: 12 }); info.textContent = `${s.timeframe} K 線｜${times[0]} ~ ${times[times.length - 1]}`;
+  svg.insertBefore(cross, svg.firstChild); svg.append(info);
+  svg.addEventListener("mousemove", ev => {
+    const r = svg.getBoundingClientRect(); const i = Math.floor((ev.clientX - r.left - pad.l) / cw);
+    if (i < 0 || i >= bars.length) return; const b = bars[i];
+    cross.setAttribute("x1", X(i)); cross.setAttribute("x2", X(i)); cross.setAttribute("visibility", "visible");
+    info.textContent = `${b[0]}　開 ${fmt(b[1])}　高 ${fmt(b[2])}　低 ${fmt(b[3])}　收 ${fmt(b[4])}　量 ${fmt(b[5])}`;
+  });
+  svg.addEventListener("mouseleave", () => { cross.setAttribute("visibility", "hidden"); });
+  box.append(svg, tip);
+  if (!vis.length) box.append(el("div", { class: "sub" }, "這段期間沒有交易，可以切換到更多 K 棒。"));
+}
+
+function renderPrice() { lineChart($("#pricebox"), D.price, { h: 180, fmtY: v => fmt(v), marker: D.forward_start, unit: " 點" }); }
+let rt; window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => { if (D) { renderMinis(); renderPrice(); } }, 200); });
+</script>
+</body>
+</html>
