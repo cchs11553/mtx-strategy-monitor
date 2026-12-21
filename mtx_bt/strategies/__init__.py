@@ -1,5 +1,6 @@
 """策略註冊表：名稱 → 類別。新增策略後在這裡登記即可被並行執行器使用。"""
 from .breakout import ORB, DualThrust
+from .extra import ConnorsRSI2, GapFade, IBSReversion, SqueezeBreakout, SuperTrend, TurtleSoup
 from .flow import InstitutionalFlow
 from .reversion import BollingerMR, RSIReversal, VWAPDeviation
 from .trend import ADXRegime, MACDEMA, MACrossFilter, Turtle
@@ -16,6 +17,12 @@ REGISTRY = {cls.name: cls for cls in [
     ADXRegime,          # 8
     RSIReversal,        # 9
     VWAPDeviation,      # 10
+    ConnorsRSI2,        # 11
+    IBSReversion,       # 12
+    GapFade,            # 13
+    TurtleSoup,         # 14
+    SuperTrend,         # 15
+    SqueezeBreakout,    # 16
 ]}
 
 

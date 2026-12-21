@@ -209,7 +209,7 @@ class RealtimeRunner:
                     if mtype is not None or minute.minute % 30 == 0:
                         res = self.run_strategies()
                         tot = sum(s["equity_total"] for s in res["strategies"])
-                        print(f"{now:%H:%M:%S} 近月 {res['last_close']:.0f}｜即時 K 棒 {res['realtime_bars']} 根｜10 策略合計損益 {tot:,.0f}")
+                        print(f"{now:%H:%M:%S} 近月 {res['last_close']:.0f}｜即時 K 棒 {res['realtime_bars']} 根｜{len(res['strategies'])} 策略合計損益 {tot:,.0f}")
                     if time.time() - self.last_push >= self.push_minutes * 60:
                         self.push()
                         self.last_push = time.time()

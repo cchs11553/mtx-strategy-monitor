@@ -43,6 +43,8 @@ LABELS = {
     "dual_thrust": "Dual Thrust", "bollinger_mr": "布林通道均值回歸", "macd_ema": "MACD＋EMA 共振",
     "institutional_flow": "籌碼動能（量價代理）", "adx_regime": "ADX 趨勢強度切換",
     "rsi_reversal": "RSI 超買超賣反轉", "vwap_deviation": "VWAP 均價偏離",
+    "connors_rsi2": "Connors RSI(2) 回檔", "ibs_reversion": "IBS 收盤位置回歸", "gap_fade": "跳空回補（當沖）",
+    "turtle_soup": "Turtle Soup 假突破", "supertrend": "SuperTrend 趨勢", "squeeze_breakout": "壓縮突破（Squeeze）",
 }
 
 

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>台指期 10 策略模擬交易監控</title>
+<title>台指期多策略模擬交易監控</title>
 <style>
 .viz-root {
   color-scheme: light;
@@ -72,7 +72,7 @@ svg text { fill: var(--text-secondary); font-size: 10px; }
 </head>
 <body>
 <div class="viz-root"><div class="wrap">
-  <h1 id="h1">台指期 10 策略模擬交易監控</h1>
+  <h1 id="h1">台指期多策略模擬交易監控</h1>
   <div class="sub" id="sub">載入中…</div>
 
   <div class="tiles" id="tiles"></div>
@@ -119,7 +119,7 @@ function metrics(s) { return period === "all" ? s.metrics_all : s.metrics_fwd; }
 
 function render() {
   const cap = D.initial_capital, pn = D.product_name || "小台";
-  document.title = `${pn} 10 策略模擬交易監控`; $("#h1").textContent = `${pn}指期 10 策略模擬交易監控`;
+  const nS = D.strategies.length; document.title = `${pn} ${nS} 策略模擬交易監控`; $("#h1").textContent = `${pn}指期 ${nS} 策略模擬交易監控`;
   $("#h2price").textContent = `${pn}近月每日收盤`;
   $("#sub").textContent = `${D.mode === "realtime" ? "🟢 盤中即時｜" : ""}更新：${D.updated_at}（台北時間）｜資料 ${D.data_start} ~ ${D.data_end}（${D.n_days} 個交易日，${D.include_night ? "含夜盤" : "僅日盤"}）｜` +
     `最新 ${D.contract} 收 ${fmt(D.last_close)}｜正式追蹤起始 ${D.forward_start}｜每策略起始資金 ${fmt(cap)} 元，口數依資金分配比例與單筆風險上限動態計算`;
@@ -128,7 +128,7 @@ function render() {
   const holding = D.strategies.filter(s => s.position).length;
   const best = [...D.strategies].sort((a, b) => b.equity_total - a.equity_total)[0];
   const tiles = [
-    ["10 策略合計權益", fmt(cap * D.strategies.length + total), `累積損益 ${sgn(total)}`, total],
+    [`${D.strategies.length} 策略合計權益`, fmt(cap * D.strategies.length + total), `累積損益 ${sgn(total)}`, total],
     ["最新交易日合計損益", sgn(today), D.data_end, today],
     ["持倉中策略", `${holding} / ${D.strategies.length}`, "其餘空手"],
     ["目前領先", best.label, `累積 ${sgn(best.equity_total)}`, best.equity_total],
