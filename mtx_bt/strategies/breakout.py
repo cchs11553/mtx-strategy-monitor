@@ -38,6 +38,12 @@ class ORB(Strategy):
         self.c = self.arr(df["close"])
         self._traded = -1
 
+    def indicators(self, df):
+        return {"price": [
+            {"name": f"開盤{self.p['or_minutes']}分高點", "values": self.or_hi, "color": 1, "dash": False, "seg": True},
+            {"name": f"開盤{self.p['or_minutes']}分低點", "values": self.or_lo, "color": 2, "dash": False, "seg": True},
+        ]}
+
     def on_bar(self, i, pos, entry_price, entry_i):
         if pos != 0:
             return pos, NAN
@@ -81,6 +87,13 @@ class DualThrust(Strategy):
         self.lower = (day_open - p["k2"] * r).tolist()
         self.c = self.arr(df["close"])
         self.atr = self.arr(ind.atr(df, p["atr_n"]))
+
+    def indicators(self, df):
+        p = self.p
+        return {"price": [
+            {"name": f"上軌(K1={p['k1']})", "values": self.upper, "color": 1, "dash": False, "seg": True},
+            {"name": f"下軌(K2={p['k2']})", "values": self.lower, "color": 2, "dash": False, "seg": True},
+        ]}
 
     def on_bar(self, i, pos, entry_price, entry_i):
         c, up, lo = self.c[i], self.upper[i], self.lower[i]

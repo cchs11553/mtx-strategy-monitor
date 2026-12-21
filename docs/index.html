@@ -10,6 +10,7 @@
   --bg: #f6f6f4; --surface-1: #ffffff; --border: #e2e2de;
   --text-primary: #191919; --text-secondary: #666666; --grid: #ececea;
   --series-1: #257de0; --series-2: #f47230; --marker: #9c9c9c;
+  --ind-1: #7c5cd6; --ind-2: #b07d00;
   --up: #d1343a; --down: #0a8a3a;            /* 台灣慣例：紅漲綠跌 */
 }
 @media (prefers-color-scheme: dark) {
@@ -18,6 +19,7 @@
     --bg: #111111; --surface-1: #191919; --border: #2e2e2e;
     --text-primary: #efefef; --text-secondary: #9c9c9c; --grid: #2a2a2a;
     --series-1: #338ced; --series-2: #e76624; --marker: #6b6b6b; --up: #f06266; --down: #2fbf62;
+    --ind-1: #9b7ff0; --ind-2: #b08410;
   }
 }
 * { box-sizing: border-box; }
@@ -60,6 +62,9 @@ svg text { fill: var(--text-secondary); font-size: 10px; }
 #detail .head { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
 .params { font-family: ui-monospace, Consolas, monospace; font-size: 12px; color: var(--text-secondary); word-break: break-all; }
 .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--text-secondary); margin: 8px 0 4px; align-items: center; }
+.legend i.ln { width: 14px; height: 0; border-radius: 0; border-top: 2px solid; vertical-align: 3px; background: none !important; }
+.legend i.ln.dash { border-top-style: dashed; }
+.legend .v { color: var(--text-primary); font-variant-numeric: tabular-nums; margin-left: 4px; }
 .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
 .seg.sm button { padding: 4px 10px; font-size: 12px; }
 .note { font-size: 12px; color: var(--text-secondary); margin-top: 28px; line-height: 1.7; }
@@ -97,7 +102,7 @@ svg text { fill: var(--text-secondary); font-size: 10px; }
 const $ = s => document.querySelector(s);
 const el = (tag, attrs = {}, text) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); if (text !== undefined) e.textContent = text; return e; };
 const SVGNS = "http://www.w3.org/2000/svg";
-const sv = (tag, attrs = {}) => { const e = document.createElementNS(SVGNS, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
+const sv = (tag, attrs = {}) => { const e = document.createElementNS(SVGNS, tag); for (const [k, v] of Object.entries(attrs)) if (v != null) e.setAttribute(k, v); return e; };
 const fmt = (v, d = 0) => v == null || !isFinite(v) ? "—" : Number(v).toLocaleString("zh-TW", { minimumFractionDigits: d, maximumFractionDigits: d });
 const sgn = (v, d = 0) => v == null ? "—" : (v > 0 ? "+" : "") + fmt(v, d);
 const cls = v => v > 0 ? "up" : v < 0 ? "down" : "";
@@ -263,7 +268,9 @@ function renderDetail(name) {
     b.addEventListener("click", () => { candleBars = n; ctrl.querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b)); candleChart(cbox, s, n, chartEnd); });
     ctrl.append(b);
   }
-  box.append(ctrl, legend, cbox);
+  const indLegend = el("div", { class: "legend ind" });
+  cbox._indLegend = indLegend;
+  box.append(ctrl, legend, indLegend, cbox);
   // 預設：最近的 K 棒；若最近 80 根內沒有交易，往回放大到能看到最近一筆交易
   const all = (D.candles || {})[s.timeframe] || [];
   const findIdx = t => { const k = t.slice(0, 16); let r = -1; for (let i = 0; i < all.length; i++) { if (all[i][0] <= k) r = i; else break; } return r; };
@@ -298,7 +305,12 @@ function candleChart(box, s, nBars, endIdx) {
   if (!all.length) { box.append(el("div", { class: "sub" }, "沒有 K 線資料")); return; }
   const end = endIdx == null ? all.length : Math.min(all.length, endIdx + 1);
   const bars = all.slice(Math.max(0, end - nBars), end), times = bars.map(b => b[0]);
-  const w = Math.max(box.clientWidth - 2, 300), h = 340, pad = { l: 56, r: 10, t: 22, b: 22 };
+  const st = Math.max(0, end - nBars);
+  // 策略用到的指標（與 K 棒同長度、同對齊）
+  const IND = s.ind || {}, priceL = (IND.price || []).map(l => ({ ...l, v: l.values.slice(st, end) }));
+  const sub = IND.sub ? { ...IND.sub, lines: IND.sub.lines.map(l => ({ ...l, v: l.values.slice(st, end) })) } : null;
+  const w = Math.max(box.clientWidth - 2, 300), pad = { l: 56, r: 10, t: 22, b: 22 };
+  const mainB = 318, subT = mainB + 30, h = sub ? subT + 110 + pad.b : mainB + pad.b;
   const idxOf = t => { const k = t.slice(0, 16); let lo = 0, hi = times.length - 1, r = -1;
     while (lo <= hi) { const m = (lo + hi) >> 1; if (times[m] <= k) { r = m; lo = m + 1; } else hi = m - 1; } return r; };
   // 交易 → 標記（只畫落在顯示區間內的）
@@ -315,9 +327,10 @@ function candleChart(box, s, nBars, endIdx) {
   const vis = marks.filter(m => m.i >= 0 && !(m.i === 0 && (m.t ? (m.kind === "進場" ? m.t.entry_time : m.t.exit_time) : p.entry_time).slice(0, 16) < firstT));
   let lo = Math.min(...bars.map(b => b[3])), hi = Math.max(...bars.map(b => b[2]));
   if (p) { lo = Math.min(lo, p.entry_price, p.stop ?? Infinity); hi = Math.max(hi, p.entry_price, p.stop ?? -Infinity); }
+  for (const l of priceL) for (const v of l.v) if (v != null) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
   const span = hi - lo || 1; lo -= span * .1; hi += span * .1;
   const cw = (w - pad.l - pad.r) / bars.length;
-  const X = i => pad.l + (i + .5) * cw, Y = v => pad.t + (1 - (v - lo) / (hi - lo)) * (h - pad.t - pad.b);
+  const X = i => pad.l + (i + .5) * cw, Y = v => pad.t + (1 - (v - lo) / (hi - lo)) * (mainB - pad.t);
   const svg = sv("svg", { width: w, height: h, role: "img" });
   for (let k = 0; k <= 4; k++) { const v = lo + (hi - lo) * (k + .5) / 5;
     svg.append(sv("line", { x1: pad.l, x2: w - pad.r, y1: Y(v), y2: Y(v), stroke: "var(--grid)" }));
@@ -325,12 +338,41 @@ function candleChart(box, s, nBars, endIdx) {
   const step = Math.max(1, Math.ceil(bars.length / 6));
   for (let i = 0; i < bars.length; i += step) { const tx = sv("text", { x: X(i), y: h - 6, "text-anchor": "middle" }); tx.textContent = s.timeframe === "D" ? times[i].slice(5, 10) : times[i].slice(5, 16).replace(" ", " "); svg.append(tx); }
   const bw = Math.max(1, Math.min(10, cw * .65));
+  const indCol = c => c === 1 ? "var(--ind-1)" : c === 2 ? "var(--ind-2)" : "var(--text-secondary)";
+  // 每個時段各自計算的指標（VWAP、開盤區間、Dual Thrust 軌道）在換時段處斷開
+  const brk = times.map((t, i) => i > 0 && (new Date(t.replace(" ", "T")) - new Date(times[i - 1].replace(" ", "T"))) > 20 * 60000);
+  const pathOf = (vals, Yf, seg) => { let d = "", pen = false; vals.forEach((v, i) => { if (v == null) { pen = false; return; } if (seg && brk[i]) pen = false; d += (pen ? "L" : "M") + X(i).toFixed(1) + " " + Yf(v).toFixed(1); pen = true; }); return d; };
+  const drawLine = (l, Yf) => { const d = pathOf(l.v, Yf, l.seg); if (d) svg.append(sv("path", { d, fill: "none", stroke: indCol(l.color), "stroke-width": l.dash ? 1.25 : 1.75, "stroke-dasharray": l.dash ? "5 3" : null, "stroke-linejoin": "round", opacity: .95 })); };
+  // 副圖（RSI / MACD / ADX / z-score）
+  let subY = null;
+  if (sub) {
+    let a = Infinity, b = -Infinity;
+    for (const l of sub.lines) for (const v of l.v) if (v != null) { a = Math.min(a, v); b = Math.max(b, v); }
+    for (const v of sub.levels) { a = Math.min(a, v); b = Math.max(b, v); }
+    if (!isFinite(a)) { a = 0; b = 1; }
+    const sp = (b - a) || 1; a -= sp * .08; b += sp * .08;
+    subY = v => subT + (1 - (v - a) / (b - a)) * (h - pad.b - subT);
+    svg.append(sv("line", { x1: pad.l, x2: w - pad.r, y1: subT - 14, y2: subT - 14, stroke: "var(--border)" }));
+    const tt = sv("text", { x: pad.l, y: subT - 2 }); tt.textContent = sub.title; svg.append(tt);
+    for (const v of sub.levels) {
+      svg.append(sv("line", { x1: pad.l, x2: w - pad.r, y1: subY(v), y2: subY(v), stroke: "var(--marker)", "stroke-dasharray": "3 3", "stroke-width": 1 }));
+      const tx = sv("text", { x: pad.l - 6, y: subY(v) + 3, "text-anchor": "end" }); tx.textContent = fmt(v, v % 1 ? 1 : 0); svg.append(tx);
+    }
+    for (const l of sub.lines) {
+      if (l.kind === "hist") {
+        const y0 = subY(0);
+        l.v.forEach((v, i) => { if (v == null) return; const y = subY(v);
+          svg.append(sv("rect", { x: X(i) - bw / 2, y: Math.min(y, y0), width: bw, height: Math.max(1, Math.abs(y - y0)), fill: v >= 0 ? "var(--up)" : "var(--down)", opacity: .55 })); });
+      } else drawLine(l, subY);
+    }
+  }
   bars.forEach((b, i) => {
     const up = b[4] >= b[1], col = up ? "var(--up)" : "var(--down)";
     svg.append(sv("line", { x1: X(i), x2: X(i), y1: Y(b[2]), y2: Y(b[3]), stroke: col, "stroke-width": 1 }));
     const y1 = Y(Math.max(b[1], b[4])), y2 = Y(Math.min(b[1], b[4]));
     svg.append(sv("rect", { x: X(i) - bw / 2, y: y1, width: bw, height: Math.max(1, y2 - y1), fill: col, rx: Math.min(1.5, bw / 4) }));
   });
+  for (const l of priceL) drawLine(l, Y);
   if (p) {
     for (const [v, t] of [[p.entry_price, "成本 " + fmt(p.entry_price)], [p.stop, p.stop == null ? null : "停損 " + fmt(p.stop)]]) {
       if (v == null) continue;
@@ -359,6 +401,21 @@ function candleChart(box, s, nBars, endIdx) {
   }
   // 十字線 + OHLC
   const cross = sv("line", { y1: pad.t, y2: h - pad.b, stroke: "var(--marker)", visibility: "hidden" });
+  // 指標圖例（名稱＋游標所在 K 棒的數值）
+  const lg = box._indLegend, allL = [...priceL, ...(sub ? sub.lines : [])], valSpans = [];
+  if (lg) {
+    lg.replaceChildren();
+    if (allL.length) lg.append(el("span", {}, "策略指標："));
+    for (const l of allL) {
+      const spn = el("span"); const ic = el("i", { class: l.kind === "hist" ? "" : "ln" + (l.dash ? " dash" : "") });
+      if (l.kind === "hist") ic.style.background = "var(--up)"; else ic.style.borderColor = indCol(l.color);
+      const vv = el("span", { class: "v" }); valSpans.push([l, vv]);
+      spn.append(ic, document.createTextNode(l.name), vv); lg.append(spn);
+    }
+    if (allL.length && allL.every(l => l.v.every(v => v == null))) lg.append(el("span", {}, "（資料天數不足，指標暖機中）"));
+  }
+  const showVals = i => { for (const [l, vv] of valSpans) { const v = l.v[i]; vv.textContent = v == null ? "—" : fmt(v, Math.abs(v) < 1000 ? 2 : 0); } };
+  showVals(bars.length - 1);
   const info = sv("text", { x: pad.l, y: 12 }); info.textContent = `${s.timeframe} K 線｜${times[0]} ~ ${times[times.length - 1]}`;
   svg.insertBefore(cross, svg.firstChild); svg.append(info);
   svg.addEventListener("mousemove", ev => {
@@ -366,8 +423,9 @@ function candleChart(box, s, nBars, endIdx) {
     if (i < 0 || i >= bars.length) return; const b = bars[i];
     cross.setAttribute("x1", X(i)); cross.setAttribute("x2", X(i)); cross.setAttribute("visibility", "visible");
     info.textContent = `${b[0]}　開 ${fmt(b[1])}　高 ${fmt(b[2])}　低 ${fmt(b[3])}　收 ${fmt(b[4])}　量 ${fmt(b[5])}`;
+    showVals(i);
   });
-  svg.addEventListener("mouseleave", () => { cross.setAttribute("visibility", "hidden"); });
+  svg.addEventListener("mouseleave", () => { cross.setAttribute("visibility", "hidden"); showVals(bars.length - 1); });
   box.append(svg, tip);
   if (!vis.length) box.append(el("div", { class: "sub" }, "這段期間沒有交易，可以切換到更多 K 棒。"));
 }

@@ -28,6 +28,15 @@ class Turtle(Strategy):
         self.exit_hi = self.arr(df["high"].rolling(p["exit_m"]).max().shift(1))
         self.atr = self.arr(ind.atr(df, p["atr_n"]))
 
+    def indicators(self, df):
+        p = self.p
+        return {"price": [
+            {"name": f"{p['entry_n']}日高點", "values": self.hh, "color": 1, "dash": False},
+            {"name": f"{p['entry_n']}日低點", "values": self.ll, "color": 1, "dash": False},
+            {"name": f"{p['exit_m']}日出場高", "values": self.exit_hi, "color": 2, "dash": True},
+            {"name": f"{p['exit_m']}日出場低", "values": self.exit_lo, "color": 2, "dash": True},
+        ]}
+
     def on_bar(self, i, pos, entry_price, entry_i):
         c, a = self.c[i], self.atr[i]
         if a != a:
@@ -69,6 +78,16 @@ class MACrossFilter(Strategy):
         self.atr = self.arr(ind.atr(df, p["atr_n"]))
         self._ext = NAN
         self._stop = NAN
+
+    def indicators(self, df):
+        p = self.p
+        d = ind.daily_bars(df)
+        return {"price": [
+            {"name": f"EMA{p['fast']}", "values": ind.ema(df["close"], p["fast"]), "color": 1, "dash": False},
+            {"name": f"EMA{p['slow']}", "values": ind.ema(df["close"], p["slow"]), "color": 2, "dash": False},
+            {"name": f"前日 日線EMA{p['trend_days']}", "values": ind.map_prev_day(df, ind.ema(d["close"], p["trend_days"])),
+             "color": 3, "dash": True},
+        ]}
 
     def on_bar(self, i, pos, entry_price, entry_i):
         c, a, k = self.c[i], self.atr[i], self.p["trail_atr"]
@@ -117,6 +136,15 @@ class MACDEMA(Strategy):
         self.c = self.arr(df["close"])
         self.atr = self.arr(ind.atr(df, p["atr_n"]))
 
+    def indicators(self, df):
+        p = self.p
+        m, sig, hist = ind.macd(df["close"], p["fast"], p["slow"], p["signal"])
+        return {"price": [{"name": f"EMA{p['trend']}", "values": self.trend, "color": 1, "dash": False}],
+                "sub": {"title": f"MACD({p['fast']},{p['slow']},{p['signal']})", "levels": [0],
+                        "lines": [{"name": "柱狀體", "values": hist, "kind": "hist"},
+                                  {"name": "MACD", "values": m, "color": 1, "dash": False},
+                                  {"name": "訊號線", "values": sig, "color": 2, "dash": False}]}}
+
     def on_bar(self, i, pos, entry_price, entry_i):
         c, t, a = self.c[i], self.trend[i], self.atr[i]
         if t != t or a != a:
@@ -163,6 +191,17 @@ class ADXRegime(Strategy):
         self.c = self.arr(df["close"])
         self.atr = self.arr(ind.atr(df, p["atr_n"]))
         self.mode = None
+
+    def indicators(self, df):
+        p = self.p
+        return {"price": [
+            {"name": f"布林上軌({p['bb_n']},{p['bb_k']})", "values": self.up, "color": 1, "dash": True},
+            {"name": "布林中軌", "values": self.mid, "color": 1, "dash": False},
+            {"name": "布林下軌", "values": self.lo, "color": 1, "dash": True},
+        ], "sub": {"title": f"ADX({p['adx_n']})", "levels": [p["range_th"], p["trend_th"]],
+                   "lines": [{"name": "ADX", "values": self.adx, "color": 3, "dash": False},
+                             {"name": "+DI", "values": self.pdi, "color": 1, "dash": False},
+                             {"name": "-DI", "values": self.mdi, "color": 2, "dash": False}]}}
 
     def on_bar(self, i, pos, entry_price, entry_i):
         adx, c, a = self.adx[i], self.c[i], self.atr[i]

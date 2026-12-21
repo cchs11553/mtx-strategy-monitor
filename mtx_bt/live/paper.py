@@ -109,6 +109,36 @@ def _metrics_since(trades, daily_eq: pd.Series, start: pd.Timestamp, capital: fl
     return {k: _clean(v) for k, v in m.items()}
 
 
+def _series_tail(values, n: int, shift=None) -> list:
+    a = np.asarray(values, dtype=float)[-n:]
+    if shift is not None:
+        a = a - shift
+    return [None if not np.isfinite(x) else round(float(x), 2) for x in a]
+
+
+def _indicator_payload(strategy, df: pd.DataFrame) -> dict | None:
+    """策略用到的指標，取最後 CANDLE_LIMIT 根，與 candles 對齊。
+    價格區的指標從調整後價格換回原始價（與 K 線一致）。"""
+    try:
+        spec = strategy.indicators(df)
+    except Exception as e:                      # 指標畫不出來不影響交易結果
+        print(f"[ind] {strategy.name}: {e}")
+        return None
+    if not spec:
+        return None
+    off = (df["close"] - df["raw_close"]).to_numpy(dtype=float)[-CANDLE_LIMIT:]
+
+    def line(d, shift):
+        return {"name": d["name"], "color": int(d.get("color", 1)), "dash": bool(d.get("dash", False)),
+                "kind": d.get("kind", "line"), "seg": bool(d.get("seg", False)), "values": _series_tail(d["values"], CANDLE_LIMIT, shift)}
+    out = {"price": [line(d, off) for d in spec.get("price", [])]}
+    sub = spec.get("sub")
+    if sub:
+        out["sub"] = {"title": sub["title"], "levels": [float(x) for x in sub.get("levels", [])],
+                      "lines": [line(d, None) for d in sub["lines"]]}
+    return out
+
+
 def run_live(db_path: str, cfg: dict) -> dict:
     store = DataStore(db_path, include_night=cfg.get("include_night", True))
     cost = CostConfig(**cfg.get("cost", {}))
@@ -139,7 +169,8 @@ def run_live(db_path: str, cfg: dict) -> dict:
         sizer = MarginSizer(alloc=sz_cfg.get("alloc", {}).get(name, 0.2), risk_pct=sz_cfg.get("risk_pct", 0.02),
                             margin_ratio=sz_cfg.get("margin_ratio", 0.088), max_lots=sz_cfg.get("max_lots", 200),
                             point_value=cost.point_value, slippage_points=cost.slippage_points)
-        res = run_backtest(s, store.frame(s.timeframe), cost_cfg=cost, bt_cfg=bt, adjust_method="diff",
+        frame = store.frame(s.timeframe)
+        res = run_backtest(s, frame, cost_cfg=cost, bt_cfg=bt, adjust_method="diff",
                            store=store, return_equity=True, close_at_end=False, sizer=sizer)
         eq = res["daily_equity"]
         trades = res["trades"]
@@ -156,6 +187,7 @@ def run_live(db_path: str, cfg: dict) -> dict:
             "equity": [[str(d.date()), round(float(v), 0)] for d, v in eq.items()],
             "trades": [{k: v for k, v in t.items() if k != "bars_held"} for t in trades[-40:]][::-1],
             "n_trades": len(trades),
+            "ind": _indicator_payload(s, frame.df),
         })
     # K 線資料（各策略週期，原始價），網站畫買賣點用
     out["candles"] = {}

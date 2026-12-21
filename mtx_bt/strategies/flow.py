@@ -55,6 +55,12 @@ class InstitutionalFlow(Strategy):
         self.c = self.arr(df["close"])
         self.atr = self.arr(ind.atr(df, self.p["atr_n"]))
 
+    def indicators(self, df):
+        p = self.p
+        src = "籌碼" if getattr(self, "source_used", "proxy") == "real" else "量價動能"
+        return {"sub": {"title": f"{src} z-score（{p['z_win']}日）", "levels": [-p["z_th"], 0, p["z_th"]],
+                        "lines": [{"name": "z", "values": self.z, "color": 3, "dash": False}]}}
+
     def on_bar(self, i, pos, entry_price, entry_i):
         z, c, a = self.z[i], self.c[i], self.atr[i]
         if z != z or a != a:

@@ -170,11 +170,17 @@ class RealtimeRunner:
         if git("diff", "--cached", "--quiet").returncode == 0:
             return
         git("commit", "-m", f"盤中即時更新 {now_tpe():%Y-%m-%d %H:%M}")
+        code = lambda: git("rev-parse", "HEAD:mtx_bt", "HEAD:live_realtime.py").stdout
+        before = code()
         r = git("pull", "--rebase", "-X", "theirs")
         if r.returncode != 0:
             git("rebase", "--abort")
         r = git("push")
         print("  push", "成功" if r.returncode == 0 else f"失敗：{r.stderr.strip()[:200]}")
+        if before and code() != before:
+            # GitHub 上的程式更新了：結束程式，由 start_realtime.bat 30 秒後用新版重新啟動
+            print("  偵測到程式更新，重新啟動以載入新版…")
+            raise SystemExit(3)
 
     # ---------------- 主迴圈
     def loop(self) -> None:

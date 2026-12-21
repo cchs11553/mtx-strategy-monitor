@@ -21,6 +21,14 @@ class BollingerMR(Strategy):
         self.c = self.arr(df["close"])
         self.atr = self.arr(ind.atr(df, self.p["atr_n"]))
 
+    def indicators(self, df):
+        p = self.p
+        return {"price": [
+            {"name": f"布林上軌({p['n']},{p['k']})", "values": self.up, "color": 1, "dash": True},
+            {"name": "布林中軌", "values": self.mid, "color": 1, "dash": False},
+            {"name": "布林下軌", "values": self.lo, "color": 1, "dash": True},
+        ]}
+
     def on_bar(self, i, pos, entry_price, entry_i):
         c, m, a = self.c[i], self.mid[i], self.atr[i]
         if m != m or a != a:
@@ -61,6 +69,11 @@ class RSIReversal(Strategy):
         self.c = self.arr(df["close"])
         self.atr = self.arr(ind.atr(df, p["atr_n"]))
 
+    def indicators(self, df):
+        p = self.p
+        return {"sub": {"title": f"RSI({p['n']})", "levels": [p["os"], p["exit_level"], p["ob"]],
+                        "lines": [{"name": "RSI", "values": self.r, "color": 3, "dash": False}]}}
+
     def on_bar(self, i, pos, entry_price, entry_i):
         c, a, r = self.c[i], self.atr[i], self.r[i]
         if a != a or r != r:
@@ -92,6 +105,15 @@ class VWAPDeviation(Strategy):
         self.vwap = self.arr(vw)
         self.c = self.arr(df["close"])
         self.nbar = df.groupby("session_id").cumcount().tolist()
+
+    def indicators(self, df):
+        v = np.asarray(self.vwap, dtype=float)
+        d = self.p["dev_pct"] / 100
+        return {"price": [
+            {"name": f"VWAP +{self.p['dev_pct']}%", "values": v * (1 + d), "color": 1, "dash": True, "seg": True},
+            {"name": "VWAP", "values": v, "color": 1, "dash": False, "seg": True},
+            {"name": f"VWAP -{self.p['dev_pct']}%", "values": v * (1 - d), "color": 1, "dash": True, "seg": True},
+        ]}
 
     def on_bar(self, i, pos, entry_price, entry_i):
         c, v = self.c[i], self.vwap[i]
