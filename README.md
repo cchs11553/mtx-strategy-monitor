@@ -108,3 +108,8 @@ class MyStrategy(Strategy):
 * `.github/workflows/daily-update.yml`：週一到週五台北 18:50（22:20 補跑）自動執行並提交結果。
 * `docs/index.html`：監控網站，在 repo 設定 Pages 來源為 `main` 分支的 `/docs`。
 * 期交所只保留 30 個交易日，自動更新停擺超過 30 天會造成資料缺口。
+
+## 在新電腦上安裝盤中即時程式（Windows）
+
+到 GitHub 下載 [`setup_windows.bat`](setup_windows.bat)（Raw → 另存新檔）後雙擊執行。它會安裝 Python / Git、下載專案、
+設定推送權限、建立登入自動執行的捷徑並立即啟動。**同一時間只讓一台電腦執行即時程式**，避免兩台同時推送。
