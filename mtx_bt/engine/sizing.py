@@ -24,12 +24,16 @@ class MarginSizer:
     point_value: float = 50.0
     slippage_points: float = 1.0
     max_lots: int = 200
+    min_lots: int = 0               # 權益足夠付這麼多口的原始保證金時，至少下這麼多口（小資金用）
 
     def __call__(self, equity: float, price: float, stop_points: float | None) -> int:
         if equity <= 0 or price <= 0:
             return 0
-        lots = math.floor(equity * self.alloc / (price * self.point_value * self.margin_ratio))
+        margin = price * self.point_value * self.margin_ratio
+        lots = math.floor(equity * self.alloc / margin)
         if stop_points is not None and stop_points > 0 and self.risk_pct > 0:
             per_lot = (stop_points + 2 * self.slippage_points) * self.point_value
             lots = min(lots, math.floor(equity * self.risk_pct / per_lot))
+        if lots < self.min_lots and equity >= margin * self.min_lots:
+            lots = self.min_lots
         return max(0, min(lots, self.max_lots))

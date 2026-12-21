@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>小台 10 策略模擬交易監控</title>
+<title>台指期 10 策略模擬交易監控</title>
 <style>
 .viz-root {
   color-scheme: light;
@@ -72,7 +72,7 @@ svg text { fill: var(--text-secondary); font-size: 10px; }
 </head>
 <body>
 <div class="viz-root"><div class="wrap">
-  <h1>小台指期 10 策略模擬交易監控</h1>
+  <h1 id="h1">台指期 10 策略模擬交易監控</h1>
   <div class="sub" id="sub">載入中…</div>
 
   <div class="tiles" id="tiles"></div>
@@ -91,7 +91,7 @@ svg text { fill: var(--text-secondary); font-size: 10px; }
   <h2 id="dtitle">策略明細</h2>
   <div class="card" id="detail"></div>
 
-  <h2>小台近月每日收盤</h2>
+  <h2 id="h2price">近月每日收盤</h2>
   <div class="card chartbox" style="padding:12px" id="pricebox"></div>
 
   <div class="note" id="note"></div>
@@ -118,7 +118,9 @@ Promise.all(["data/live.json", "data/live_rt.json"].map(u => fetch(u, { cache: "
 function metrics(s) { return period === "all" ? s.metrics_all : s.metrics_fwd; }
 
 function render() {
-  const cap = D.initial_capital;
+  const cap = D.initial_capital, pn = D.product_name || "小台";
+  document.title = `${pn} 10 策略模擬交易監控`; $("#h1").textContent = `${pn}指期 10 策略模擬交易監控`;
+  $("#h2price").textContent = `${pn}近月每日收盤`;
   $("#sub").textContent = `${D.mode === "realtime" ? "🟢 盤中即時｜" : ""}更新：${D.updated_at}（台北時間）｜資料 ${D.data_start} ~ ${D.data_end}（${D.n_days} 個交易日，${D.include_night ? "含夜盤" : "僅日盤"}）｜` +
     `最新 ${D.contract} 收 ${fmt(D.last_close)}｜正式追蹤起始 ${D.forward_start}｜每策略起始資金 ${fmt(cap)} 元，口數依資金分配比例與單筆風險上限動態計算`;
   const total = D.strategies.reduce((a, s) => a + s.equity_total, 0);
@@ -140,7 +142,8 @@ function render() {
   renderTable(); renderMinis(); renderDetail(selected || best.name); renderPrice();
   $("#note").textContent = "說明：訊號在 K 棒收盤產生、下一根開盤成交；停損為盤中觸價單。成本含手續費單邊 " +
     D.cost.fee_per_side + " 元、期交稅十萬分之二、滑價單邊 " + D.cost.slippage_points + " 點。資料來自期交所每日公布的逐筆成交（收盤後更新，非即時）。" +
-    "口數 = min(權益 × 資金分配比例 ÷ 每口原始保證金, 權益 × 單筆風險上限 ÷ 停損金額)，每口原始保證金以期交所公告換算為契約價值的 " + fmt(D.margin_ratio * 100, 1) + "%，權益含已實現損益（複利）。" +
+    `商品：${pn}（${D.product || "MTX"}），每點 ${fmt(D.cost.point_value)} 元。` +
+    "口數 = min(權益 × 資金分配比例 ÷ 每口原始保證金, 權益 × 單筆風險上限 ÷ 停損金額)" + (D.min_lots ? `，但權益付得起保證金時至少 ${D.min_lots} 口` : "") + "，每口原始保證金以期交所公告換算為契約價值的 " + fmt(D.margin_ratio * 100, 1) + "%，權益含已實現損益（複利）。" +
     "前進測試開始前的績效是用同一組固定參數回補計算，僅供參考。此頁為模擬交易，不構成投資建議。";
 }
 

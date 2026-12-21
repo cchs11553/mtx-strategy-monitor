@@ -1,18 +1,22 @@
 {
+  "product": "TMF",
+  "_product_說明": "TMF=微型臺指（每點 10 元），MTX=小型臺指（每點 50 元）",
   "forward_start": "2026-12-22",
   "include_night": true,
-  "initial_capital": 10000000,
+  "initial_capital": 200000,
   "cost": {
-    "fee_per_side": 25,
+    "point_value": 10,
+    "fee_per_side": 15,
     "slippage_points": 1,
     "tax_rate": 2e-05
   },
   "params": {},
   "sizing": {
-    "_說明": "alloc=資金分配比例（權益中拿來當原始保證金的比例）；risk_pct=單筆停損最多虧損權益比例；margin_ratio=原始保證金/契約價值（2026-12 期交所公告 175,250 元換算）",
+    "_說明": "alloc=資金分配比例（權益中拿來當原始保證金的比例）；risk_pct=單筆停損最多虧損權益比例；margin_ratio=原始保證金/契約價值（2026-12 期交所公告微台 35,050 元 ÷ (39,888×10) ≈ 8.8%）；min_lots=權益付得起 1 口保證金時至少下 1 口（20 萬小資金下，否則多數策略會因比例或風險上限算出 0 口而無法交易）",
     "margin_ratio": 0.088,
     "risk_pct": 0.02,
     "max_lots": 200,
+    "min_lots": 1,
     "alloc": {
       "turtle": 0.3,
       "ma_cross_filter": 0.25,

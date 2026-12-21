@@ -4,4 +4,4 @@ __pycache__/
 *.db-shm
 tick_archive/
 *.zip
-data/realtime/ticks_local.csv
+data/realtime/ticks_local*.csv

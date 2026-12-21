@@ -60,18 +60,18 @@ def available_dates() -> list[str]:
     return sorted(set(re.findall(r"DailydownloadCSV/Daily_(\d{4}_\d{2}_\d{2})\.zip", html)))
 
 
-def read_ticks(zip_bytes: bytes) -> pd.DataFrame:
-    """解壓並只保留 MTX 月合約（非價差）的逐筆成交。"""
+def read_ticks(zip_bytes: bytes, product: str = "MTX") -> pd.DataFrame:
+    """解壓並只保留指定商品（MTX 小台、TMF 微台、TX 大台）月合約（非價差）的逐筆成交。"""
     with zipfile.ZipFile(io.BytesIO(zip_bytes)) as z:
         name = [n for n in z.namelist() if n.lower().endswith(".csv")][0]
         raw = z.read(name)
     lines = raw.split(b"\n")
-    keep = [l for l in lines[1:] if b",MTX" in l[:20]]
+    keep = [l for l in lines[1:] if b"," + product.encode() + b" " in l[:20] or b"," + product.encode() + b"," in l[:20]]
     df = pd.read_csv(io.BytesIO(b"\n".join(keep)), header=None, dtype=str,
                      names=["date", "product", "contract", "time", "price", "qty", "near", "far", "auction"])
     for c in ["product", "contract", "time"]:
         df[c] = df[c].str.strip()
-    df = df[(df["product"] == "MTX") & df["contract"].str.fullmatch(r"\d{6}")].copy()
+    df = df[(df["product"] == product) & df["contract"].str.fullmatch(r"\d{6}")].copy()
     df["datetime"] = pd.to_datetime(df["date"].str.strip() + df["time"].str.zfill(6), format="%Y%m%d%H%M%S")
     df["price"] = df["price"].astype(float)
     df["qty"] = df["qty"].astype(float) / 2          # B+S → 口數
@@ -133,7 +133,7 @@ def rebuild_rollovers(db_path: str) -> int:
 
 
 def update(db_path: str, archive_dir: str | None = None, adjust_method: str = "diff",
-           verbose: bool = True) -> list[str]:
+           verbose: bool = True, product: str = "MTX") -> list[str]:
     """下載期交所提供、但資料庫還沒有的交易日，轉成 1 分 K 寫入。回傳新增的交易日。"""
     have = stored_dates(db_path)
     new = []
@@ -141,14 +141,14 @@ def update(db_path: str, archive_dir: str | None = None, adjust_method: str = "d
         td = pd.Timestamp(d.replace("_", "-"))
         if td.strftime("%Y-%m-%d") in have:
             continue
-        ticks = read_ticks(_get(ZIP_URL.format(d=d)))
+        ticks = read_ticks(_get(ZIP_URL.format(d=d)), product)
         if ticks.empty:
             if verbose:
-                print(f"{d}: 沒有 MTX 成交，略過")
+                print(f"{d}: 沒有 {product} 成交，略過")
             continue
         if archive_dir:
             os.makedirs(archive_dir, exist_ok=True)
-            ticks.to_csv(os.path.join(archive_dir, f"MTX_ticks_{d}.csv.gz"), index=False)
+            ticks.to_csv(os.path.join(archive_dir, f"{product}_ticks_{d}.csv.gz"), index=False)
         bars, info = ticks_to_bars(ticks, td)
         bars = assign_sessions(bars)
         bars["trading_date"] = td                 # 以檔案日期為準（夜盤已含在當日檔）

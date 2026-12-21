@@ -61,13 +61,17 @@ def symbol_to_contract(sym: str, today: datetime) -> str:
     return f"{y}{m:02d}"
 
 
-def fetch_near(mtype: str, session: requests.Session) -> dict | None:
-    body = {"MarketType": mtype, "SymbolType": "F", "KindID": "1", "CID": "MXF", "ExpireMonth": "",
+MIS_CID = {"MTX": "MXF", "TMF": "TMF", "TX": "TXF"}     # 期交所行情網頁的商品代號
+
+
+def fetch_near(mtype: str, session: requests.Session, product: str = "MTX") -> dict | None:
+    cid = MIS_CID.get(product, product)
+    body = {"MarketType": mtype, "SymbolType": "F", "KindID": "1", "CID": cid, "ExpireMonth": "",
             "RowSize": "全部", "PageNo": "", "SortColumn": "", "AscDesc": "A"}
     r = session.post(URL, json=body, headers=HEADERS, timeout=5)
     r.raise_for_status()
     rows = [q for q in r.json()["RtData"]["QuoteList"]
-            if q["SymbolID"].startswith("MXF") and q["SymbolID"] != "MXF-P"]
+            if q["SymbolID"].startswith(cid) and q["SymbolID"] != f"{cid}-P"]
     if not rows:
         return None
     q = rows[0]                                  # 清單依到期月份排序，第一個月合約 = 近月
@@ -85,7 +89,10 @@ class RealtimeRunner:
         self.poll = poll_seconds
         self.rt_dir = os.path.join(repo, "data", "realtime")
         os.makedirs(self.rt_dir, exist_ok=True)
-        self.tick_path = os.path.join(self.rt_dir, "ticks_local.csv")       # 不提交（.gitignore）
+        with open(os.path.join(repo, "live", "config.json"), encoding="utf-8") as f:
+            self.product = json.load(f).get("product", "MTX")
+        name = "ticks_local.csv" if self.product == "MTX" else f"ticks_local_{self.product}.csv"
+        self.tick_path = os.path.join(self.rt_dir, name)                    # 不提交（.gitignore）
         self.bar_path = os.path.join(self.rt_dir, "bars_live.csv")          # 提交，讓網站可重現
         self.http = requests.Session()
         self.last_cum: dict[str, float] = {}
@@ -143,7 +150,7 @@ class RealtimeRunner:
             cfg = json.load(f)
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             db_path = os.path.join(tmp, "rt.db")
-            paper.load_repo_data(self.repo, db_path)
+            paper.load_repo_data(self.repo, db_path, cfg.get("product", "MTX"))
             k = dbmod.read_kline(db_path)
             last_official = k["trading_date"].max() if len(k) else None
             bars = self.build_bars(last_official)
@@ -191,7 +198,7 @@ class RealtimeRunner:
             mtype = market_type(now)
             try:
                 if mtype is not None:
-                    q = fetch_near(mtype, self.http)
+                    q = fetch_near(mtype, self.http, self.product)
                     if q:
                         self.record(q, mtype)
                 minute = now.replace(second=0, microsecond=0)

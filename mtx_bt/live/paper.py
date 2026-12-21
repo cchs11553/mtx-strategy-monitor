@@ -46,18 +46,30 @@ LABELS = {
 }
 
 
+PRODUCT_NAMES = {"MTX": "小台", "TMF": "微台", "TX": "大台"}
+
+
+def _bar_prefix(product: str) -> str:
+    return f"{product}_1min_"
+
+
+def _spread_csv(repo: str, product: str) -> str:
+    # 小台沿用舊檔名，其他商品各自一個檔
+    return os.path.join(repo, "data", "daily_spread.csv" if product == "MTX" else f"daily_spread_{product}.csv")
+
+
 # ------------------------------------------------------------------ CSV ⇄ SQLite
-def load_repo_data(repo: str, db_path: str) -> None:
+def load_repo_data(repo: str, db_path: str, product: str = "MTX") -> None:
     dbmod.init_db(db_path)
     with closing(sqlite3.connect(db_path)) as conn, conn:
         conn.executescript(taifex.SPREAD_TABLE)
-    files = sorted(glob.glob(os.path.join(repo, "data", "bars", "MTX_1min_*.csv.gz")))
+    files = sorted(glob.glob(os.path.join(repo, "data", "bars", _bar_prefix(product) + "*.csv.gz")))
     if files:
         df = pd.concat([pd.read_csv(f) for f in files], ignore_index=True)
         df["datetime"] = pd.to_datetime(df["datetime"])
         df["contract"] = df["contract"].astype(str)
         dbmod.upsert_kline(db_path, df)
-    sp = os.path.join(repo, "data", "daily_spread.csv")
+    sp = _spread_csv(repo, product)
     if os.path.exists(sp):
         s = pd.read_csv(sp, dtype={"near_contract": str, "next_contract": str})
         s = s.astype(object).where(s.notna(), None)
@@ -71,7 +83,7 @@ def load_repo_data(repo: str, db_path: str) -> None:
         dbmod.upsert_kline(db_path, adjust(k, "diff", dbmod.read_rollover(db_path)))
 
 
-def save_repo_data(repo: str, db_path: str, months: set[str] | None = None) -> None:
+def save_repo_data(repo: str, db_path: str, months: set[str] | None = None, product: str = "MTX") -> None:
     os.makedirs(os.path.join(repo, "data", "bars"), exist_ok=True)
     k = dbmod.read_kline(db_path)
     k["month"] = k["trading_date"].dt.strftime("%Y-%m")
@@ -81,10 +93,10 @@ def save_repo_data(repo: str, db_path: str, months: set[str] | None = None) -> N
         out = g[BAR_COLS].copy()
         out["datetime"] = out["datetime"].dt.strftime("%Y-%m-%d %H:%M:%S")
         out["trading_date"] = out["trading_date"].dt.strftime("%Y-%m-%d")
-        out.to_csv(os.path.join(repo, "data", "bars", f"MTX_1min_{m}.csv.gz"), index=False)
+        out.to_csv(os.path.join(repo, "data", "bars", f"{_bar_prefix(product)}{m}.csv.gz"), index=False)
     with closing(sqlite3.connect(db_path)) as conn, conn:
         pd.read_sql_query("SELECT * FROM mtx_daily_spread ORDER BY trading_date", conn) \
-            .to_csv(os.path.join(repo, "data", "daily_spread.csv"), index=False)
+            .to_csv(_spread_csv(repo, product), index=False)
 
 
 # ------------------------------------------------------------------ 策略執行
@@ -156,9 +168,12 @@ def run_live(db_path: str, cfg: dict) -> dict:
         "n_days": int(base["trading_date"].nunique()),
         "forward_start": str(fwd.date()),
         "initial_capital": bt.initial_capital,
+        "product": cfg.get("product", "MTX"),
+        "product_name": PRODUCT_NAMES.get(cfg.get("product", "MTX"), cfg.get("product", "MTX")),
         "cost": cost.to_dict(),
         "include_night": cfg.get("include_night", True),
         "margin_ratio": cfg.get("sizing", {}).get("margin_ratio", 0.088),
+        "min_lots": cfg.get("sizing", {}).get("min_lots", 0),
         "price": [[str(d.date()), float(c)] for d, c in daily_close.items()],
         "strategies": [],
     }
@@ -168,7 +183,8 @@ def run_live(db_path: str, cfg: dict) -> dict:
         sz_cfg = cfg.get("sizing", {})
         sizer = MarginSizer(alloc=sz_cfg.get("alloc", {}).get(name, 0.2), risk_pct=sz_cfg.get("risk_pct", 0.02),
                             margin_ratio=sz_cfg.get("margin_ratio", 0.088), max_lots=sz_cfg.get("max_lots", 200),
-                            point_value=cost.point_value, slippage_points=cost.slippage_points)
+                            point_value=cost.point_value, slippage_points=cost.slippage_points,
+                            min_lots=sz_cfg.get("min_lots", 0))
         frame = store.frame(s.timeframe)
         res = run_backtest(s, frame, cost_cfg=cost, bt_cfg=bt, adjust_method="diff",
                            store=store, return_equity=True, close_at_end=False, sizer=sizer)
@@ -206,10 +222,11 @@ def update_and_run(repo: str, fetch: bool = True) -> dict:
         cfg = json.load(f)
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         db_path = os.path.join(tmp, "mtx.db")
-        load_repo_data(repo, db_path)
-        new = taifex.update(db_path, adjust_method="diff") if fetch else []
+        product = cfg.get("product", "MTX")
+        load_repo_data(repo, db_path, product)
+        new = taifex.update(db_path, adjust_method="diff", product=product) if fetch else []
         if new:
-            save_repo_data(repo, db_path, {d[:7] for d in new})
+            save_repo_data(repo, db_path, {d[:7] for d in new}, product)
         result = run_live(db_path, cfg)
     result["new_days"] = new
     os.makedirs(os.path.join(repo, "docs", "data"), exist_ok=True)
