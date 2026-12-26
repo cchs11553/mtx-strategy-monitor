@@ -31,7 +31,13 @@ from .loader import assign_sessions
 
 PAGE = "https://www.taifex.com.tw/cht/3/dlFutPrevious30DaysSalesData"
 ZIP_URL = "https://www.taifex.com.tw/file/taifex/Dailydownload/DailydownloadCSV/Daily_{d}.zip"
-UA = {"User-Agent": "Mozilla/5.0 (mtx-backtest data collector)"}
+UA = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                  "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "zh-TW,zh;q=0.9,en;q=0.8",
+    "Referer": "https://www.taifex.com.tw/cht/3/dlFutPrevious30DaysSalesData",
+}
 
 SPREAD_TABLE = """
 CREATE TABLE IF NOT EXISTS mtx_daily_spread (

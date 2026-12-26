@@ -16,6 +16,7 @@ import glob
 import re
 import json
 import os
+import urllib.error
 from contextlib import closing
 import sqlite3
 import tempfile
@@ -228,7 +229,13 @@ def update_and_run(repo: str, fetch: bool = True) -> dict:
         db_path = os.path.join(tmp, "mtx.db")
         product = cfg.get("product", "MTX")
         load_repo_data(repo, db_path, product)
-        new = taifex.update(db_path, adjust_method="diff", product=product) if fetch else []
+        new = []
+        if fetch:
+            try:
+                new = taifex.update(db_path, adjust_method="diff", product=product)
+            except (urllib.error.URLError, TimeoutError) as e:
+                # 期交所擋下或連不上：用現有資料照跑，下次成功時會自動補抓（期交所保留 30 個交易日）
+                print(f"::warning::期交所資料抓取失敗，改用現有資料：{e}")
         if new:
             save_repo_data(repo, db_path, {d[:7] for d in new}, product)
         result = run_live(db_path, cfg)
