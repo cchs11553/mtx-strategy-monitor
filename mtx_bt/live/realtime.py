@@ -31,7 +31,11 @@ from . import paper
 
 TPE = timezone(timedelta(hours=8))
 URL = "https://mis.taifex.com.tw/futures/api/getQuoteList"
-HEADERS = {"Content-Type": "application/json", "User-Agent": "Mozilla/5.0"}
+HEADERS = {"Content-Type": "application/json",
+           "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
+                         "Chrome/131.0 Safari/537.36",
+           "Accept": "application/json, text/plain, */*", "Accept-Language": "zh-TW,zh;q=0.9",
+           "Origin": "https://mis.taifex.com.tw", "Referer": "https://mis.taifex.com.tw/futures/"}
 MONTH_CODE = "ABCDEFGHIJKL"
 
 
@@ -95,6 +99,8 @@ class RealtimeRunner:
         self.tick_path = os.path.join(self.rt_dir, name)                    # 不提交（.gitignore）
         self.bar_path = os.path.join(self.rt_dir, "bars_live.csv")          # 提交，讓網站可重現
         self.http = requests.Session()
+        self.fetch_errors = 0          # 連續抓取失敗次數
+        self.next_fetch = 0.0          # 失敗後退避：這個時間之前不再抓
         self.last_cum: dict[str, float] = {}
         self.cur_minute = None
         self.last_push = 0.0
@@ -196,11 +202,25 @@ class RealtimeRunner:
             t0 = time.time()
             now = now_tpe()
             mtype = market_type(now)
-            try:
-                if mtype is not None:
+            if mtype is not None and time.time() >= self.next_fetch:
+                try:
                     q = fetch_near(mtype, self.http, self.product)
+                    if self.fetch_errors:
+                        print(f"{now:%H:%M:%S} 行情恢復（先前連續失敗 {self.fetch_errors} 次）")
+                    self.fetch_errors = 0
                     if q:
                         self.record(q, mtype)
+                except Exception as e:
+                    # 期交所前端（Cloudflare）偶爾回 403/520/連線錯誤：換新連線、指數退避（最多 60 秒），
+                    # 不影響每分鐘重算與推送
+                    self.fetch_errors += 1
+                    wait = min(60, 2 ** min(self.fetch_errors, 6))
+                    self.next_fetch = time.time() + wait
+                    self.http.close()
+                    self.http = requests.Session()
+                    if self.fetch_errors <= 3 or self.fetch_errors % 20 == 0:
+                        print(f"{now:%H:%M:%S} 抓行情失敗（連續 {self.fetch_errors} 次，{wait} 秒後重試）：{str(e)[:120]}")
+            try:
                 minute = now.replace(second=0, microsecond=0)
                 if self.cur_minute is None:
                     self.cur_minute = minute
